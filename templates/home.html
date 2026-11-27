@@ -5,7 +5,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="SmartRide helps students find compatible shared journeys, optimise pickups and share travel costs.">
-
     <meta name="theme-color" content="#101A20">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -48,8 +47,10 @@
             </a>
 
             <div class="nav-links">
+                <a href="{{ url_for('find_ride') }}">Find a ride</a>
+                <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
+                <a href="{{ url_for('dashboard') }}">Dashboard</a>
                 <a href="#features">Features</a>
-                <a href="#how-it-works">How it works</a>
             </div>
 
             <div class="auth-controls" id="auth-controls">
@@ -104,14 +105,19 @@
                 </p>
 
                 <div class="hero-actions">
-                    <a class="button button-primary modern-primary-button" href="/find-ride">
+
+                    <a class="button button-primary modern-primary-button"
+                       href="{{ url_for('find_ride') }}">
                         Find your next ride
                         <span aria-hidden="true">↗</span>
                     </a>
 
-                    <a class="button button-secondary modern-secondary-button" href="#features">
-                        Explore SmartRide
+                    <a class="button button-secondary modern-secondary-button"
+                       href="{{ url_for('offer_ride') }}">
+                        Offer a ride
+                        <span aria-hidden="true">↗</span>
                     </a>
+
                 </div>
 
                 <div class="hero-note modern-hero-note">
@@ -133,6 +139,7 @@
                             <span class="map-label">THE SMART WAY TO TRAVEL</span>
                             <h2>One direction. More possibilities.</h2>
                         </div>
+
                         <span class="map-live-indicator">
                             <span></span> SMART
                         </span>
@@ -210,9 +217,10 @@
 
 
         <!-- STUDENT PROFILE -->
-        <section class="profile-setup-section modern-profile-section"
-                 id="profile-setup"
-                 hidden>
+        <section
+            class="profile-setup-section modern-profile-section"
+            id="profile-setup"
+            hidden>
 
             <div class="profile-setup-card modern-profile-card">
 
@@ -280,6 +288,7 @@
 
                 </div>
 
+
                 <!-- Existing saved profile -->
                 <div id="saved-profile-container" hidden>
 
@@ -292,7 +301,7 @@
                     </div>
 
                     <p class="saved-profile-intro">
-                        Your SmartRide student profile is saved and ready.
+                        Your SmartRide student profile is saved.
                     </p>
 
                     <div class="saved-profile-details">
@@ -319,20 +328,183 @@
 
                     </div>
 
-                    <div class="verification-status-row">
-                        <div>
-                            <span class="verification-label">STUDENT VERIFICATION</span>
-                            <strong id="saved-profile-verification">Pending</strong>
-                        </div>
-                        <span id="verification-status-badge"
-                              class="verification-badge">
-                            Pending
-                        </span>
-                    </div>
 
-                    <a class="button button-primary modern-primary-button profile-ride-button"
-                       href="/find-ride">
+                    <!-- VERIFICATION DEMONSTRATION -->
+                    <section
+                        class="verification-demo-section"
+                        aria-labelledby="verification-demo-title">
+
+                        <div class="verification-demo-heading">
+                            <span class="eyebrow">ACCOUNT ELIGIBILITY</span>
+                            <h3 id="verification-demo-title">
+                                Verification centre
+                            </h3>
+                            <p>
+                                View the student and driver verification
+                                workflows available in the SmartRide prototype.
+                            </p>
+                        </div>
+
+                        <div class="verification-demo-disclaimer">
+                            <strong>DEMO ONLY — NO REAL VERIFICATION</strong>
+                            These buttons simulate the verification process
+                            for the academic project. They do not contact
+                            university records, access driving licence
+                            databases or verify identity documents.
+                            Do not upload real identity or licence documents.
+                        </div>
+
+
+                        <div class="verification-demo-grid">
+
+                            <!-- STUDENT VERIFICATION -->
+                            <article class="verification-demo-card">
+
+                                <h4>Student verification</h4>
+
+                                <p>
+                                    Demonstrates how a student could submit
+                                    their university eligibility for review.
+                                </p>
+
+                                <div class="verification-demo-status">
+                                    <span>Current status</span>
+
+                                    <span
+                                        id="verification-status-badge"
+                                        class="verification-demo-badge verification-pending">
+                                        Pending
+                                    </span>
+                                </div>
+
+                                <strong
+                                    id="saved-profile-verification"
+                                    class="verification-demo-current-status">
+                                    Pending
+                                </strong>
+
+                                <div class="verification-demo-actions">
+
+                                    <button
+                                        type="button"
+                                        class="verification-demo-button primary"
+                                        data-demo-verification="student"
+                                        data-demo-action="submit">
+                                        Submit demo verification
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        class="verification-demo-button"
+                                        data-demo-verification="student"
+                                        data-demo-action="approve">
+                                        Simulate approval
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        class="verification-demo-button"
+                                        data-demo-verification="student"
+                                        data-demo-action="reject">
+                                        Simulate rejection
+                                    </button>
+
+                                </div>
+
+                                <p
+                                    id="student-verification-message"
+                                    class="verification-demo-message"
+                                    role="status"
+                                    aria-live="polite">
+                                </p>
+
+                            </article>
+
+
+                            <!-- DRIVER VERIFICATION -->
+                            <article class="verification-demo-card">
+
+                                <h4>Driver verification</h4>
+
+                                <p>
+                                    Demonstrates how a driver could submit
+                                    their driving eligibility for review.
+                                </p>
+
+                                <div class="verification-demo-status">
+                                    <span>Current status</span>
+
+                                    <span
+                                        id="driver-verification-status-badge"
+                                        class="verification-demo-badge verification-not_submitted">
+                                        Not submitted
+                                    </span>
+                                </div>
+
+                                <strong
+                                    id="saved-profile-driver-verification"
+                                    class="verification-demo-current-status">
+                                    Not submitted
+                                </strong>
+
+                                <div class="verification-demo-actions">
+
+                                    <button
+                                        type="button"
+                                        class="verification-demo-button primary"
+                                        data-demo-verification="driver"
+                                        data-demo-action="submit">
+                                        Submit demo verification
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        class="verification-demo-button"
+                                        data-demo-verification="driver"
+                                        data-demo-action="approve">
+                                        Simulate approval
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        class="verification-demo-button"
+                                        data-demo-verification="driver"
+                                        data-demo-action="reject">
+                                        Simulate rejection
+                                    </button>
+
+                                </div>
+
+                                <p
+                                    id="driver-verification-message"
+                                    class="verification-demo-message"
+                                    role="status"
+                                    aria-live="polite">
+                                </p>
+
+                            </article>
+
+                        </div>
+
+                        <p class="demo-verified-note">
+                            All verification outcomes shown here are
+                            simulated examples. They do not represent
+                            official university or driving licence approval.
+                        </p>
+
+                    </section>
+
+
+                    <a
+                        class="button button-primary modern-primary-button profile-ride-button"
+                        href="{{ url_for('find_ride') }}">
                         Find a ride <span aria-hidden="true">↗</span>
+                    </a>
+
+                    <a
+                        class="button button-secondary modern-secondary-button profile-ride-button"
+                        href="{{ url_for('offer_ride') }}">
+                        Offer a ride <span aria-hidden="true">↗</span>
                     </a>
 
                     <p id="saved-profile-message" class="profile-message"></p>
@@ -464,7 +636,9 @@
                 </p>
             </div>
 
-            <a class="button button-light modern-cta-button" href="/find-ride">
+            <a
+                class="button button-light modern-cta-button"
+                href="{{ url_for('find_ride') }}">
                 Find your next ride ↗
             </a>
 

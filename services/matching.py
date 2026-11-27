@@ -146,7 +146,14 @@ def evaluate_ride_offer(
     driver_date = _as_date(offer["travel_date"])
     driver_departure = _minutes_since_midnight(offer["departure_time"])
 
-    seats = int(offer["available_seats"])
+    # Prefer remaining seats when the database provides them.
+    # Fall back to original capacity for existing callers.
+    seat_capacity = offer.get("remaining_seats")
+
+    if seat_capacity is None:
+        seat_capacity = offer["available_seats"]
+
+    seats = int(seat_capacity)
 
     if seats < 1:
         return []

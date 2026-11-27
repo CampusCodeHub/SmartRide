@@ -412,18 +412,20 @@ def test_create_ride_offer_success(mock_database):
     assert "max_detour_minutes" in sql
 
     assert values == (
-        42,
-        "Edinburgh Waverley",
-        55.9521,
-        -3.1889,
-        "Edinburgh Napier University",
-        55.9225,
-        -3.1722,
-        "2026-11-15",
-        "09:30",
-        3,
-        15,
-    )
+    42,
+    "Edinburgh Waverley",
+    55.9521,
+    -3.1889,
+    "Edinburgh Napier University",
+    55.9225,
+    -3.1722,
+    "2026-11-15",
+    "09:30",
+    3,
+    15,
+    None,
+    "GBP",
+)
 
     connection.commit.assert_called_once()
     connection.rollback.assert_not_called()

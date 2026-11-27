@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -15,20 +14,15 @@
 
     <title>Find a Ride | SmartRide</title>
 
+    <script
+        defer
+        crossorigin="anonymous"
+        data-clerk-publishable-key="{{ clerk_publishable_key }}"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
+    </script>
 
-<script
-    defer
-    crossorigin="anonymous"
-    data-clerk-publishable-key="{{ clerk_publishable_key }}"
-    src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
-</script>
-
-<script
-    defer
-    src="{{ url_for('static', filename='js/journey-auth.js') }}">
-</script>
-
-
+    <script defer src="{{ url_for('static', filename='js/journey-auth.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/location-autocomplete.js') }}"></script>
 </head>
 
 <body class="journey-page">
@@ -42,9 +36,10 @@
             </a>
 
             <div class="nav-links">
-                <a href="/#features">Features</a>
-                <a href="/#how-it-works">How it works</a>
-            </div>
+    <a href="{{ url_for('find_ride') }}">Find a ride</a>
+    <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
+    <a href="{{ url_for('dashboard') }}">Dashboard</a>
+</div>
 
             <a class="nav-button journey-home-button" href="/">
                 Home <span aria-hidden="true">↗</span>
@@ -52,7 +47,6 @@
 
         </nav>
     </header>
-
 
     <main class="journey-main">
 
@@ -73,7 +67,6 @@
             </div>
         </section>
 
-
         <section class="journey-search-layout">
 
             <form class="journey-form-card"
@@ -92,14 +85,12 @@
                     </span>
                 </div>
 
-
                 {% if error %}
                     <div class="journey-error" role="alert">
                         <span aria-hidden="true">!</span>
                         <p>{{ error }}</p>
                     </div>
                 {% endif %}
-
 
                 <div class="journey-fields">
 
@@ -113,13 +104,13 @@
                             type="text"
                             id="origin"
                             name="origin"
+                            class="location-autocomplete"
                             placeholder="e.g. Edinburgh Waverley"
-                            autocomplete="street-address"
+                            autocomplete="off"
                             required
                             maxlength="200"
                             value="{{ form_data.get('origin', '') if form_data else '' }}">
                     </div>
-
 
                     <div class="journey-field full-width">
                         <label for="destination">
@@ -131,12 +122,13 @@
                             type="text"
                             id="destination"
                             name="destination"
+                            class="location-autocomplete"
                             placeholder="e.g. Edinburgh Napier University"
+                            autocomplete="off"
                             required
                             maxlength="200"
                             value="{{ form_data.get('destination', '') if form_data else '' }}">
                     </div>
-
 
                     <div class="journey-field">
                         <label for="travel_date">
@@ -153,7 +145,6 @@
                             value="{{ form_data.get('travel_date', '') if form_data else '' }}">
                     </div>
 
-
                     <div class="journey-field">
                         <label for="departure_time">
                             <span class="field-icon" aria-hidden="true">◷</span>
@@ -167,7 +158,6 @@
                             required
                             value="{{ form_data.get('departure_time', '') if form_data else '' }}">
                     </div>
-
 
                     <div class="journey-field">
                         <label for="max_detour">
@@ -190,7 +180,6 @@
                         </span>
                     </div>
 
-
                     <div class="journey-field">
                         <label for="passengers">
                             <span class="field-icon" aria-hidden="true">♧</span>
@@ -210,7 +199,6 @@
 
                 </div>
 
-
                 <div class="journey-prototype-note">
                     <span aria-hidden="true">ⓘ</span>
                     <p>
@@ -219,14 +207,12 @@
                     </p>
                 </div>
 
-
                 <button class="journey-submit-button" type="submit">
                     Find compatible journeys
                     <span aria-hidden="true">↗</span>
                 </button>
 
             </form>
-
 
             <aside class="journey-side-card">
 
@@ -242,7 +228,6 @@
                     journeys with practical pickup plans and transparent
                     estimated costs.
                 </p>
-
 
                 <div class="journey-benefit">
                     <span class="benefit-check">✓</span>
@@ -268,7 +253,6 @@
                     </div>
                 </div>
 
-
                 <div class="journey-side-footer">
                     <span class="side-footer-dot"></span>
                     DESIGNED AROUND STUDENT JOURNEYS
@@ -279,7 +263,6 @@
         </section>
 
     </main>
-
 
     <footer class="journey-footer">
 

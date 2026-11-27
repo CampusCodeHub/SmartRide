@@ -10,6 +10,65 @@ from services.route_verification import get_driving_duration_matrix
 MAX_CANDIDATES = 10
 
 
+def _get_remaining_seat_capacity(offer: dict[str, Any]) -> int:
+    """
+    Determine the actual number of seats available for new passengers.
+
+    Prefer remaining_seats when supplied by the database.
+    Otherwise calculate it from available_seats and reserved_seats.
+    Older callers without reservation information remain supported.
+    """
+
+    if not isinstance(offer, dict):
+        raise ValueError("Invalid driver ride offer.")
+
+    try:
+        original_seats = int(offer["available_seats"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Invalid driver seat capacity.") from None
+
+    if isinstance(offer.get("available_seats"), bool):
+        raise ValueError("Invalid driver seat capacity.")
+
+    if original_seats < 1:
+        raise ValueError("Invalid driver seat capacity.")
+
+    supplied_remaining = offer.get("remaining_seats")
+
+    if supplied_remaining is not None:
+
+        if isinstance(supplied_remaining, bool):
+            raise ValueError("Invalid remaining seat capacity.")
+
+        try:
+            remaining_seats = int(supplied_remaining)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid remaining seat capacity.") from None
+
+        if not 0 <= remaining_seats <= original_seats:
+            raise ValueError("Invalid remaining seat capacity.")
+
+        return remaining_seats
+
+    reserved_seats = offer.get("reserved_seats")
+
+    if reserved_seats is None:
+        return original_seats
+
+    if isinstance(reserved_seats, bool):
+        raise ValueError("Invalid reserved seat count.")
+
+    try:
+        reserved_seats = int(reserved_seats)
+    except (TypeError, ValueError):
+        raise ValueError("Invalid reserved seat count.") from None
+
+    if not 0 <= reserved_seats <= original_seats:
+        raise ValueError("Invalid reserved seat count.")
+
+    return original_seats - reserved_seats
+
+
 def select_best_passenger_group(
     offer: dict[str, Any],
     requests: list[dict[str, Any]],
@@ -28,6 +87,8 @@ def select_best_passenger_group(
     A single driving duration matrix is reused across all candidate
     combinations to avoid repeated OSRM Table API requests.
 
+    Remaining vehicle capacity is used throughout optimisation.
+
     Returns the best group and its route, or None if no feasible
     combination exists.
     """
@@ -43,29 +104,56 @@ def select_best_passenger_group(
             f"Group selection supports up to {MAX_CANDIDATES} candidates."
         )
 
-    try:
-        available_seats = int(offer["available_seats"])
-    except (KeyError, TypeError, ValueError):
-        raise ValueError("Invalid driver seat capacity.") from None
+    # Determine the actual available capacity, accounting for
+    # seats already reserved by confirmed bookings.
+    available_seats = _get_remaining_seat_capacity(offer)
 
+    # No seats remain, so there cannot be a feasible passenger group.
     if available_seats < 1:
-        raise ValueError("Invalid driver seat capacity.")
+        return None
+
+    # Pass a copy of the offer to the route optimiser.
+    # Its existing available_seats field must represent the
+    # remaining capacity, not the original vehicle capacity.
+    optimisation_offer = dict(offer)
+
+    optimisation_offer["available_seats"] = available_seats
+    optimisation_offer["remaining_seats"] = available_seats
 
     # Validate each candidate before generating combinations.
     candidate_ids = set()
 
     for passenger in requests:
+
+        if not isinstance(passenger, dict):
+            raise ValueError(
+                "A passenger candidate contains invalid data."
+            )
+
         try:
             request_id = passenger["id"]
-            passenger_count = int(passenger["passenger_count"])
+            passenger_count_value = passenger["passenger_count"]
 
-            if request_id is None or isinstance(request_id, bool):
+            if (
+                request_id is None
+                or isinstance(request_id, bool)
+                or isinstance(passenger_count_value, bool)
+            ):
+                raise ValueError
+
+            passenger_count = int(passenger_count_value)
+
+            if passenger_count < 1:
+                raise ValueError
+
+            # Reject fractional floating-point passenger counts.
+            if (
+                isinstance(passenger_count_value, float)
+                and not passenger_count_value.is_integer()
+            ):
                 raise ValueError
 
             if request_id in candidate_ids:
-                raise ValueError
-
-            if passenger_count < 1:
                 raise ValueError
 
             candidate_ids.add(request_id)
@@ -82,6 +170,7 @@ def select_best_passenger_group(
     shared_matrix_provider = None
 
     if route_duration_fn is None:
+
         matrix_source = (
             duration_matrix_fn or get_driving_duration_matrix
         )
@@ -96,22 +185,25 @@ def select_best_passenger_group(
             Later calls receive only the relevant submatrix for
             their passenger combination.
             """
+
             nonlocal cached_matrix, coordinate_indexes
 
             if cached_matrix is None:
+
                 origin = (
-                    float(offer["origin_latitude"]),
-                    float(offer["origin_longitude"]),
+                    float(optimisation_offer["origin_latitude"]),
+                    float(optimisation_offer["origin_longitude"]),
                 )
 
                 destination = (
-                    float(offer["destination_latitude"]),
-                    float(offer["destination_longitude"]),
+                    float(optimisation_offer["destination_latitude"]),
+                    float(optimisation_offer["destination_longitude"]),
                 )
 
                 all_coordinates = [origin, destination]
 
                 for passenger in requests:
+
                     all_coordinates.extend([
                         (
                             float(passenger["origin_latitude"]),
@@ -123,7 +215,7 @@ def select_best_passenger_group(
                         ),
                     ])
 
-                # Remove duplicates while preserving coordinate order.
+                # Remove duplicate coordinates while preserving order.
                 unique_coordinates = list(
                     dict.fromkeys(all_coordinates)
                 )
@@ -159,6 +251,7 @@ def select_best_passenger_group(
                     ]
                     for latitude, longitude in coordinates
                 ]
+
             except (KeyError, TypeError, ValueError):
                 raise ValueError(
                     "Invalid coordinates in candidate group."
@@ -186,6 +279,7 @@ def select_best_passenger_group(
 
     # Larger groups are considered first.
     for group_size in range(maximum_group_size, 0, -1):
+
         for group in combinations(requests, group_size):
 
             total_passengers = sum(
@@ -193,12 +287,13 @@ def select_best_passenger_group(
                 for passenger in group
             )
 
+            # Never exceed the remaining vehicle capacity.
             if total_passengers > available_seats:
                 continue
 
-            # Reuse the shared matrix provider for every combination.
+            # The optimiser receives the corrected offer capacity.
             routes = optimise_group_route(
-                offer,
+                optimisation_offer,
                 list(group),
                 route_duration_fn=route_duration_fn,
                 duration_matrix_fn=shared_matrix_provider,
@@ -213,18 +308,35 @@ def select_best_passenger_group(
                 "request_ids": best_route["request_ids"],
                 "passenger_count": total_passengers,
                 "group_size": group_size,
+
                 "original_duration_minutes": (
                     best_route["original_duration_minutes"]
                 ),
+
                 "shared_duration_minutes": (
                     best_route["shared_duration_minutes"]
                 ),
+
                 "additional_travel_time_minutes": (
                     best_route["additional_travel_time_minutes"]
                 ),
+
                 "maximum_detour_minutes": (
                     best_route["maximum_detour_minutes"]
                 ),
+
+                # This now represents seats remaining when
+                # the group was optimised.
+                "available_seats": available_seats,
+
+                "passenger_detours": best_route.get(
+                    "passenger_detours", []
+                ),
+
+                "passenger_detours_within_limits": best_route.get(
+                    "passenger_detours_within_limits", False
+                ),
+
                 "route_stops": best_route["route_stops"],
                 "stop_sequence": best_route["stop_sequence"],
                 "status": "selected_group",

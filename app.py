@@ -1,21 +1,44 @@
 import os
 from datetime import date, time
+from decimal import Decimal, InvalidOperation
 
-from flask import Flask, jsonify, render_template, request
-from services.matching_service import find_matching_results_for_offer
+from flask import Flask, jsonify, render_template, request, url_for
 
+from services.matching_service import (
+    find_matching_results_for_offer,
+    find_matching_offers_for_request,
+)
 
 from auth import (
     get_authenticated_clerk_user_id,
     get_clerk_user_profile,
 )
+
 from db import (
     create_ride_offer,
     create_ride_request,
+    create_ride_payment,
     get_db_connection,
     get_or_create_user,
     get_user_by_clerk_id,
+    get_user_ride_requests,
+    get_user_ride_offers,
+    get_ride_offer_for_matching,
+    get_ride_payments_for_offer,
+    get_user_ride_payments,
+    set_demo_payment_status,
+    set_demo_verification_status,
+    create_ride_cost_adjustment,
+    get_ride_cost_adjustments_for_offer,
+    get_user_ride_cost_adjustments,
+    set_demo_adjustment_payment_status,
+    create_ride_booking,
+    get_driver_booking_requests,
+    get_user_ride_bookings,
+    accept_ride_booking,
+    reject_ride_booking,
 )
+
 from services.geocoding import (
     GeocodingConfigurationError,
     GeocodingError,
@@ -27,6 +50,10 @@ from services.geocoding import (
 app = Flask(__name__)
 
 
+# =========================================
+# TEMPLATE CONFIGURATION
+# =========================================
+
 @app.context_processor
 def inject_clerk_config():
     return {
@@ -36,9 +63,13 @@ def inject_clerk_config():
     }
 
 
+# =========================================
+# PASSENGER JOURNEY VALIDATION
+# =========================================
 
 def validate_journey(data):
     """Validate submitted passenger journey details."""
+
     origin = data.get("origin", "").strip()
     destination = data.get("destination", "").strip()
     travel_date = data.get("travel_date", "")
@@ -51,14 +82,17 @@ def validate_journey(data):
 
     if not origin or not destination:
         error = "Starting location and destination are required."
+
     elif len(origin) > 200 or len(destination) > 200:
         error = "Locations must be 200 characters or fewer."
 
     if error is None:
         try:
             selected_date = date.fromisoformat(travel_date)
+
         except (ValueError, TypeError):
             error = "Please provide a valid travel date."
+
         else:
             if selected_date < date.today():
                 error = "Travel date cannot be in the past."
@@ -66,13 +100,20 @@ def validate_journey(data):
     if error is None:
         try:
             time.fromisoformat(departure_time)
+
         except (ValueError, TypeError):
             error = "Please provide a valid departure time."
 
-    if error is None and max_detour not in {"5", "10", "15", "20", "30"}:
+    if (
+        error is None
+        and max_detour not in {"5", "10", "15", "20", "30"}
+    ):
         error = "Please select a valid maximum extra travel time."
 
-    if error is None and passengers not in {"1", "2", "3", "4", "5"}:
+    if (
+        error is None
+        and passengers not in {"1", "2", "3", "4", "5"}
+    ):
         error = "Please select a valid passenger count."
 
     form_data = {
@@ -100,28 +141,38 @@ def validate_journey(data):
     return journey, form_data, None
 
 
+# =========================================
+# DRIVER RIDE OFFER VALIDATION
+# =========================================
+
 def validate_ride_offer(data):
     """Validate submitted driver offer details."""
+
     origin = data.get("origin", "").strip()
     destination = data.get("destination", "").strip()
     travel_date = data.get("travel_date", "")
     departure_time = data.get("departure_time", "")
     available_seats = data.get("available_seats", "")
     max_detour = data.get("max_detour", "")
+    estimated_cost_raw = data.get("estimated_total_cost", "")
 
     error = None
     selected_date = None
+    estimated_total_cost = None
 
     if not origin or not destination:
         error = "Starting location and destination are required."
+
     elif len(origin) > 200 or len(destination) > 200:
         error = "Locations must be 200 characters or fewer."
 
     if error is None:
         try:
             selected_date = date.fromisoformat(travel_date)
+
         except (ValueError, TypeError):
             error = "Please provide a valid travel date."
+
         else:
             if selected_date < date.today():
                 error = "Travel date cannot be in the past."
@@ -129,14 +180,50 @@ def validate_ride_offer(data):
     if error is None:
         try:
             time.fromisoformat(departure_time)
+
         except (ValueError, TypeError):
             error = "Please provide a valid departure time."
 
-    if error is None and available_seats not in {"1", "2", "3", "4", "5"}:
+    if (
+        error is None
+        and available_seats not in {"1", "2", "3", "4", "5"}
+    ):
         error = "Please select a valid number of available seats."
 
-    if error is None and max_detour not in {"5", "10", "15", "20", "30"}:
-        error = "Please select a valid maximum extra travel time."
+    if (
+        error is None
+        and max_detour not in {"5", "10", "15", "20", "30"}
+    ):
+        error = "Please select a valid maximum detour time."
+
+    # Validate the estimated total journey cost.
+    if error is None:
+        try:
+            estimated_total_cost = Decimal(
+                str(estimated_cost_raw).strip()
+            )
+
+        except (InvalidOperation, ValueError, TypeError):
+            error = "Please enter a valid estimated journey cost."
+
+        if error is None:
+
+            if not estimated_total_cost.is_finite():
+                error = "Estimated journey cost must be a valid number."
+
+            elif estimated_total_cost <= Decimal("0"):
+                error = "Estimated journey cost must be greater than zero."
+
+            elif estimated_total_cost > Decimal("99999999.99"):
+                error = "Estimated journey cost exceeds the allowed limit."
+
+            elif estimated_total_cost.as_tuple().exponent < -2:
+                error = "Please enter no more than two decimal places."
+
+            else:
+                estimated_total_cost = estimated_total_cost.quantize(
+                    Decimal("0.01")
+                )
 
     form_data = {
         "origin": origin,
@@ -145,6 +232,7 @@ def validate_ride_offer(data):
         "departure_time": departure_time,
         "available_seats": available_seats,
         "max_detour": max_detour,
+        "estimated_total_cost": estimated_cost_raw,
     }
 
     if error:
@@ -158,28 +246,123 @@ def validate_ride_offer(data):
         "departure_time": departure_time,
         "available_seats": int(available_seats),
         "max_detour": int(max_detour),
+        "estimated_total_cost": estimated_total_cost,
+        "currency": "GBP",
     }
 
     return offer, form_data, None
 
 
+# =========================================
+# AUTHENTICATED USER HELPER
+# =========================================
+
+def get_current_active_user():
+    """
+    Retrieve the active SmartRide user associated with
+    the authenticated Clerk session.
+
+    The user ID is obtained from the verified Clerk identity,
+    never from client-submitted data.
+
+    Returns:
+        (user, error_response)
+    """
+
+    try:
+        clerk_user_id = get_authenticated_clerk_user_id(request)
+
+    except Exception:
+        app.logger.exception("Clerk authentication failed")
+
+        return None, (
+            jsonify({
+                "error": (
+                    "Unable to verify your account. "
+                    "Please sign in again."
+                )
+            }),
+            401,
+        )
+
+    if clerk_user_id is None:
+        return None, (
+            jsonify({
+                "error": "Please sign in to continue."
+            }),
+            401,
+        )
+
+    try:
+        user = get_user_by_clerk_id(clerk_user_id)
+
+        if user is None:
+            return None, (
+                jsonify({
+                    "error": (
+                        "Please complete your SmartRide profile first."
+                    )
+                }),
+                403,
+            )
+
+        if user["account_status"] != "active":
+            return None, (
+                jsonify({
+                    "error": (
+                        "Your SmartRide account is not currently active."
+                    )
+                }),
+                403,
+            )
+
+        return user, None
+
+    except Exception:
+        app.logger.exception(
+            "Unable to retrieve authenticated user"
+        )
+
+        return None, (
+            jsonify({
+                "error": "Unable to retrieve your profile right now."
+            }),
+            500,
+        )
+
+
+# =========================================
+# HOME
+# =========================================
+
 @app.route("/")
 def home():
     return render_template(
         "home.html",
-        clerk_publishable_key=os.getenv("CLERK_PUBLISHABLE_KEY", ""),
+        clerk_publishable_key=os.getenv(
+            "CLERK_PUBLISHABLE_KEY", ""
+        ),
     )
 
 
+# =========================================
+# FIND A RIDE
+# =========================================
+
 @app.route("/find-ride", methods=["GET", "POST"])
 def find_ride():
+    """Display and process passenger ride requests."""
+
     today = date.today().isoformat()
 
     if request.method == "GET":
         form_data = request.args
 
         if not request.args or not any(request.args.values()):
-            return render_template("find_ride.html", today=today)
+            return render_template(
+                "find_ride.html",
+                today=today,
+            )
 
         if request.args.get("edit") == "1":
             return render_template(
@@ -188,7 +371,9 @@ def find_ride():
                 form_data=form_data,
             )
 
-        journey, submitted_data, error = validate_journey(request.args)
+        journey, submitted_data, error = validate_journey(
+            request.args
+        )
 
         if error:
             return render_template(
@@ -204,7 +389,10 @@ def find_ride():
             saved=False,
         )
 
-    journey, submitted_data, error = validate_journey(request.form)
+    # POST: Save a passenger ride request.
+    journey, submitted_data, error = validate_journey(
+        request.form
+    )
 
     if error:
         return render_template(
@@ -218,7 +406,10 @@ def find_ride():
         clerk_user_id = get_authenticated_clerk_user_id(request)
 
     except Exception:
-        app.logger.exception("Journey submission authentication failed")
+        app.logger.exception(
+            "Journey submission authentication failed"
+        )
+
         return render_template(
             "find_ride.html",
             today=today,
@@ -241,7 +432,10 @@ def find_ride():
             return render_template(
                 "find_ride.html",
                 today=today,
-                error="Please complete your SmartRide profile before submitting a journey.",
+                error=(
+                    "Please complete your SmartRide profile "
+                    "before submitting a journey."
+                ),
                 form_data=submitted_data,
             ), 403
 
@@ -254,7 +448,10 @@ def find_ride():
             ), 403
 
     except Exception:
-        app.logger.exception("Unable to retrieve student account")
+        app.logger.exception(
+            "Unable to retrieve student account"
+        )
+
         return render_template(
             "find_ride.html",
             today=today,
@@ -262,36 +459,55 @@ def find_ride():
             form_data=submitted_data,
         ), 500
 
+    # Geocode passenger journey.
     try:
         origin_location = geocode_address(journey["origin"])
-        destination_location = geocode_address(journey["destination"])
+        destination_location = geocode_address(
+            journey["destination"]
+        )
 
     except LocationNotFoundError:
         return render_template(
             "find_ride.html",
             today=today,
-            error="We couldn't find one of those locations. Please check the addresses and try again.",
+            error=(
+                "We couldn't find one of those locations. "
+                "Please check the addresses and try again."
+            ),
             form_data=submitted_data,
         ), 400
 
     except GeocodingConfigurationError:
-        app.logger.exception("Geocoding configuration error")
+        app.logger.exception(
+            "Geocoding configuration error"
+        )
+
         return render_template(
             "find_ride.html",
             today=today,
-            error="Location search is not configured correctly. Please try again later.",
+            error=(
+                "Location search is not configured correctly. "
+                "Please try again later."
+            ),
             form_data=submitted_data,
         ), 500
 
     except GeocodingError:
-        app.logger.exception("Geocoding service unavailable")
+        app.logger.exception(
+            "Geocoding service unavailable"
+        )
+
         return render_template(
             "find_ride.html",
             today=today,
-            error="Location search is temporarily unavailable. Please try again later.",
+            error=(
+                "Location search is temporarily unavailable. "
+                "Please try again later."
+            ),
             form_data=submitted_data,
         ), 503
 
+    # Save passenger request.
     try:
         request_id = create_ride_request(
             passenger_id=user["id"],
@@ -308,17 +524,27 @@ def find_ride():
         )
 
     except Exception:
-        app.logger.exception("Unable to save ride request")
+        app.logger.exception(
+            "Unable to save ride request"
+        )
+
         return render_template(
             "find_ride.html",
             today=today,
-            error="We couldn't save your journey right now. Please try again.",
+            error=(
+                "We couldn't save your journey right now. "
+                "Please try again."
+            ),
             form_data=submitted_data,
         ), 500
 
     journey["request_id"] = request_id
-    journey["origin_display_name"] = origin_location["display_name"]
-    journey["destination_display_name"] = destination_location["display_name"]
+    journey["origin_display_name"] = (
+        origin_location["display_name"]
+    )
+    journey["destination_display_name"] = (
+        destination_location["display_name"]
+    )
 
     return render_template(
         "ride_results.html",
@@ -327,14 +553,24 @@ def find_ride():
     ), 201
 
 
+# =========================================
+# OFFER A RIDE
+# =========================================
+
 @app.route("/offer-ride", methods=["GET", "POST"])
 def offer_ride():
     """Display and process a driver's ride offer."""
+
     today = date.today().isoformat()
 
     if request.method == "GET":
-        return render_template("offer_ride.html", today=today)
+        return render_template(
+            "offer_ride.html",
+            today=today,
+        )
 
+    # Validate submitted data first. Invalid requests should receive
+    # a validation response without invoking authentication or services.
     offer, submitted_data, error = validate_ride_offer(request.form)
 
     if error:
@@ -345,6 +581,7 @@ def offer_ride():
             form_data=submitted_data,
         ), 400
 
+    # Authenticate the driver before accessing account or database data.
     try:
         clerk_user_id = get_authenticated_clerk_user_id(request)
 
@@ -358,6 +595,14 @@ def offer_ride():
         ), 401
 
     if clerk_user_id is None:
+        # Log credential presence only. Never log token or cookie values.
+        app.logger.warning(
+            "Unauthenticated ride offer POST: "
+            "authorization_header_present=%s, "
+            "clerk_session_cookie_present=%s",
+            bool(request.headers.get("Authorization")),
+            bool(request.cookies.get("__session")),
+        )
         return render_template(
             "offer_ride.html",
             today=today,
@@ -365,6 +610,7 @@ def offer_ride():
             form_data=submitted_data,
         ), 401
 
+    # Retrieve the authenticated driver's SmartRide profile.
     try:
         user = get_user_by_clerk_id(clerk_user_id)
 
@@ -372,12 +618,13 @@ def offer_ride():
             return render_template(
                 "offer_ride.html",
                 today=today,
-                error="Please complete your SmartRide profile before publishing an offer.",
+                error=(
+                    "Please complete your SmartRide profile "
+                    "before publishing an offer."
+                ),
                 form_data=submitted_data,
             ), 403
 
-        # Pending student verification is allowed at this stage.
-        # Only suspended or inactive accounts are blocked.
         if user["account_status"] != "active":
             return render_template(
                 "offer_ride.html",
@@ -395,6 +642,7 @@ def offer_ride():
             form_data=submitted_data,
         ), 500
 
+    # Geocode the driver's journey.
     try:
         origin_location = geocode_address(offer["origin"])
         destination_location = geocode_address(offer["destination"])
@@ -403,7 +651,10 @@ def offer_ride():
         return render_template(
             "offer_ride.html",
             today=today,
-            error="We couldn't find one of those locations. Please check the addresses and try again.",
+            error=(
+                "We couldn't find one of those locations. "
+                "Please check the addresses and try again."
+            ),
             form_data=submitted_data,
         ), 400
 
@@ -412,7 +663,10 @@ def offer_ride():
         return render_template(
             "offer_ride.html",
             today=today,
-            error="Location search is not configured correctly. Please try again later.",
+            error=(
+                "Location search is not configured correctly. "
+                "Please try again later."
+            ),
             form_data=submitted_data,
         ), 500
 
@@ -421,10 +675,14 @@ def offer_ride():
         return render_template(
             "offer_ride.html",
             today=today,
-            error="Location search is temporarily unavailable. Please try again later.",
+            error=(
+                "Location search is temporarily unavailable. "
+                "Please try again later."
+            ),
             form_data=submitted_data,
         ), 503
 
+    # Save the offer, including its estimated total trip cost.
     try:
         offer_id = create_ride_offer(
             driver_id=user["id"],
@@ -438,6 +696,8 @@ def offer_ride():
             departure_time=offer["departure_time"],
             available_seats=offer["available_seats"],
             max_detour_minutes=offer["max_detour"],
+            estimated_total_cost=offer["estimated_total_cost"],
+            currency=offer["currency"],
         )
 
     except Exception:
@@ -445,25 +705,98 @@ def offer_ride():
         return render_template(
             "offer_ride.html",
             today=today,
-            error="We couldn't publish your ride offer right now. Please try again.",
+            error=(
+                "We couldn't publish your ride offer right now. "
+                "Please try again."
+            ),
             form_data=submitted_data,
         ), 500
 
+    # Prepare the saved-offer confirmation page and its map coordinates.
     offer["offer_id"] = offer_id
     offer["origin_display_name"] = origin_location["display_name"]
     offer["destination_display_name"] = destination_location["display_name"]
-
-    # Coordinates for the Leaflet journey map
     offer["origin_latitude"] = origin_location["latitude"]
     offer["origin_longitude"] = origin_location["longitude"]
     offer["destination_latitude"] = destination_location["latitude"]
     offer["destination_longitude"] = destination_location["longitude"]
 
     return render_template(
-       "ride_offer_results.html",
+        "ride_offer_results.html",
         offer=offer,
     ), 201
 
+
+# =========================================
+# DASHBOARD
+# =========================================
+
+@app.route("/dashboard")
+def dashboard():
+    """Display the signed-in student's ride activity."""
+
+    try:
+        clerk_user_id = get_authenticated_clerk_user_id(request)
+
+    except Exception:
+        app.logger.exception(
+            "Dashboard authentication failed"
+        )
+
+        return (
+            "Unable to verify your account. Please sign in again.",
+            401,
+        )
+
+    if clerk_user_id is None:
+        return "Please sign in to access your dashboard.", 401
+
+    try:
+        user = get_user_by_clerk_id(clerk_user_id)
+
+        if user is None:
+            return "Please complete your SmartRide profile first.", 403
+
+        if user["account_status"] != "active":
+            return "Your SmartRide account is not currently active.", 403
+
+        ride_requests = get_user_ride_requests(user["id"])
+        ride_offers = get_user_ride_offers(user["id"])
+
+        return render_template(
+            "dashboard.html",
+            user=user,
+            ride_requests=ride_requests,
+            ride_offers=ride_offers,
+            request_count=len(ride_requests),
+            offer_count=len(ride_offers),
+        )
+
+    except Exception:
+        app.logger.exception(
+            "Dashboard retrieval failed"
+        )
+
+        return "Unable to load your dashboard right now.", 500
+
+
+# =========================================
+# RIDE MATCHING PAGE
+# =========================================
+
+@app.route("/ride-offers/<int:offer_id>/matches")
+def ride_offer_match_page(offer_id):
+    """Display the matching interface for a saved ride offer."""
+
+    return render_template(
+        "ride_offer_matches.html",
+        offer_id=offer_id,
+    )
+
+
+# =========================================
+# APPLICATION HEALTH
+# =========================================
 
 @app.route("/health")
 def health():
@@ -473,13 +806,22 @@ def health():
     })
 
 
+# =========================================
+# CURRENT USER API
+# =========================================
+
 @app.route("/api/me", methods=["GET"])
 def current_user():
     """Return the verified Clerk identity for the current session."""
+
     try:
         clerk_user_id = get_authenticated_clerk_user_id(request)
+
     except Exception:
-        app.logger.exception("Clerk authentication failed")
+        app.logger.exception(
+            "Clerk authentication failed"
+        )
+
         return jsonify({
             "authenticated": False,
             "error": "Authentication could not be verified.",
@@ -497,14 +839,22 @@ def current_user():
     })
 
 
+# =========================================
+# PROFILE API
+# =========================================
+
 @app.route("/api/profile", methods=["GET"])
 def get_profile():
     """Retrieve the saved SmartRide profile for the signed-in user."""
+
     try:
         clerk_user_id = get_authenticated_clerk_user_id(request)
 
     except Exception:
-        app.logger.exception("Profile authentication failed")
+        app.logger.exception(
+            "Profile authentication failed"
+        )
+
         return jsonify({
             "error": "Unable to verify your account.",
         }), 401
@@ -529,6 +879,11 @@ def get_profile():
             "email": user["email"],
             "university": user["university"],
             "verification_status": user["verification_status"],
+            **(
+                {"driver_verification_status": user["driver_verification_status"]}
+                if "driver_verification_status" in user
+                else {}
+            ),
             "account_status": user["account_status"],
         }
 
@@ -537,7 +892,10 @@ def get_profile():
         }), 200
 
     except Exception:
-        app.logger.exception("SmartRide profile retrieval failed")
+        app.logger.exception(
+            "SmartRide profile retrieval failed"
+        )
+
         return jsonify({
             "error": "Unable to retrieve your profile right now.",
         }), 500
@@ -546,6 +904,7 @@ def get_profile():
 @app.route("/api/profile", methods=["POST"])
 def create_profile():
     """Create or retrieve a SmartRide profile for the signed-in user."""
+
     try:
         clerk_user_id = get_authenticated_clerk_user_id(request)
 
@@ -557,7 +916,10 @@ def create_profile():
         profile = get_clerk_user_profile(clerk_user_id)
 
     except Exception:
-        app.logger.exception("Profile authentication failed")
+        app.logger.exception(
+            "Profile authentication failed"
+        )
+
         return jsonify({
             "error": "Unable to verify your account.",
         }), 401
@@ -599,6 +961,11 @@ def create_profile():
                 "email": user["email"],
                 "university": user["university"],
                 "verification_status": user["verification_status"],
+                **(
+                    {"driver_verification_status": user["driver_verification_status"]}
+                    if "driver_verification_status" in user
+                    else {}
+                ),
                 "account_status": user["account_status"],
             },
         }), 200
@@ -609,11 +976,152 @@ def create_profile():
         }), 400
 
     except Exception:
-        app.logger.exception("SmartRide profile creation failed")
+        app.logger.exception(
+            "SmartRide profile creation failed"
+        )
+
         return jsonify({
             "error": "Unable to save your profile right now.",
         }), 500
 
+
+# =========================================
+# DEMO VERIFICATION API
+# =========================================
+
+@app.route(
+    "/api/demo-verification/<verification_type>",
+    methods=["POST"],
+)
+def demo_verification(verification_type):
+    """
+    Run a simulated student or driver verification workflow.
+
+    This endpoint is for the academic demonstration only.
+    It does not contact a university, access licence databases,
+    or verify uploaded identity documents.
+    """
+
+    if verification_type not in {"student", "driver"}:
+        return jsonify({
+            "error": "Invalid verification type.",
+        }), 400
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "A JSON request body is required.",
+        }), 400
+
+    action = data.get("action")
+
+    if action not in {"submit", "approve", "reject"}:
+        return jsonify({
+            "error": "Choose a valid demo verification action.",
+        }), 400
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    status_field = (
+        "verification_status"
+        if verification_type == "student"
+        else "driver_verification_status"
+    )
+
+    current_status = user.get(status_field) or (
+        "pending"
+        if verification_type == "student"
+        else "not_submitted"
+    )
+
+    if action == "submit":
+
+        if current_status not in {
+            "not_submitted",
+            "pending",
+            "demo_rejected",
+        }:
+            return jsonify({
+                "error": "This verification has already been completed.",
+                "status": current_status,
+                "demo_only": True,
+            }), 409
+
+        new_status = "pending"
+
+        message = (
+            "Your demo verification has been submitted "
+            "and is awaiting simulated review."
+        )
+
+    elif action == "approve":
+
+        if current_status != "pending":
+            return jsonify({
+                "error": "Only pending demo verifications can be approved.",
+                "status": current_status,
+                "demo_only": True,
+            }), 409
+
+        new_status = "demo_verified"
+
+        message = (
+            "Demo approval completed. This is a simulated result, "
+            "not a real identity or licence verification."
+        )
+
+    else:
+
+        if current_status != "pending":
+            return jsonify({
+                "error": "Only pending demo verifications can be rejected.",
+                "status": current_status,
+                "demo_only": True,
+            }), 409
+
+        new_status = "demo_rejected"
+
+        message = (
+            "Demo rejection completed. This is a simulated result."
+        )
+
+    try:
+        updated_user = set_demo_verification_status(
+            user_id=user["id"],
+            verification_type=verification_type,
+            status=new_status,
+        )
+
+        return jsonify({
+            "success": True,
+            "demo_only": True,
+            "verification_type": verification_type,
+            "status": updated_user[status_field],
+            "message": message,
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "error": str(error),
+        }), 400
+
+    except Exception:
+        app.logger.exception(
+            "Demo verification update failed"
+        )
+
+        return jsonify({
+            "error": "Unable to update demo verification right now.",
+        }), 500
+
+
+# =========================================
+# DATABASE HEALTH
+# =========================================
 
 @app.route("/db-health")
 def db_health():
@@ -623,7 +1131,9 @@ def db_health():
         connection = get_db_connection()
 
         with connection.cursor() as cursor:
-            cursor.execute("SELECT DATABASE() AS database_name")
+            cursor.execute(
+                "SELECT DATABASE() AS database_name"
+            )
             result = cursor.fetchone()
 
         return jsonify({
@@ -633,7 +1143,9 @@ def db_health():
         })
 
     except Exception:
-        app.logger.exception("Database health check failed")
+        app.logger.exception(
+            "Database health check failed"
+        )
 
         return jsonify({
             "application": "SmartRide",
@@ -645,15 +1157,26 @@ def db_health():
             connection.close()
 
 
-@app.route("/api/ride-offers/<int:offer_id>/matches", methods=["GET"])
+# =========================================
+# RIDE MATCHING API
+# =========================================
+
+
+@app.route(
+    "/api/ride-offers/<int:offer_id>/matches",
+    methods=["GET"],
+)
 def get_ride_offer_matches(offer_id):
-    """Return ranked potential passenger matches for a driver's offer."""
+    """Return ranked potential passenger matches for a verified driver."""
 
     try:
         clerk_user_id = get_authenticated_clerk_user_id(request)
 
     except Exception:
-        app.logger.exception("Matching endpoint authentication failed")
+        app.logger.exception(
+            "Matching endpoint authentication failed"
+        )
+
         return jsonify({
             "error": "Unable to verify your account.",
         }), 401
@@ -676,6 +1199,36 @@ def get_ride_offer_matches(offer_id):
                 "error": "Your SmartRide account is not currently active.",
             }), 403
 
+        if user["verification_status"] != "demo_verified":
+            return jsonify({
+                "error": (
+                    "Student verification is required before "
+                    "you can find passenger matches."
+                ),
+            }), 403
+
+        if user["driver_verification_status"] != "demo_verified":
+            return jsonify({
+                "error": (
+                    "Driver verification is required before "
+                    "you can find passenger matches."
+                ),
+            }), 403
+
+        # Confirm that this open offer belongs to the signed-in driver.
+        offer = get_ride_offer_for_matching(
+            offer_id=offer_id,
+            driver_id=user["id"],
+        )
+
+        if offer is None:
+            return jsonify({
+                "error": (
+                    "Ride offer not found or is no longer available."
+                ),
+            }), 404
+
+        # Find compatible passenger requests and optimise the group.
         matching_results = find_matching_results_for_offer(
             offer_id=offer_id,
             driver_id=user["id"],
@@ -688,38 +1241,73 @@ def get_ride_offer_matches(offer_id):
         return jsonify({
             "offer_id": offer_id,
 
-            # Individual passenger matches
+            # Saved driver's journey coordinates and cost.
+            "offer": {
+                "origin": offer["origin_address"],
+                "destination": offer["destination_address"],
+
+                "origin_latitude": float(
+                    offer["origin_latitude"]
+                ),
+                "origin_longitude": float(
+                    offer["origin_longitude"]
+                ),
+
+                "destination_latitude": float(
+                    offer["destination_latitude"]
+                ),
+                "destination_longitude": float(
+                    offer["destination_longitude"]
+                ),
+
+                "estimated_total_cost": (
+                    float(offer["estimated_total_cost"])
+                    if offer["estimated_total_cost"] is not None
+                    else None
+                ),
+
+                "currency": offer["currency"] or "GBP",
+            },
+
+            # Individual passenger matches.
             "match_count": len(matches),
             "matches": matches,
 
-            # Road-route verification summary
+            # Road-route verification summary.
             "matching_status": "road_route_verification",
+
             "verified_match_count": sum(
                 match.get("road_route_status") == "accepted"
                 for match in matches
             ),
+
             "rejected_match_count": sum(
                 match.get("road_route_status") == "rejected"
                 for match in matches
             ),
+
             "pending_verification_count": sum(
                 match.get("road_route_status") == "unavailable"
                 for match in matches
             ),
 
-            # Optimised passenger group
+            # Optimised passenger group.
             "selected_group": selected_group,
+
             "group_size": (
                 selected_group["group_size"]
                 if selected_group else 0
             ),
+
             "group_passenger_count": (
                 selected_group["passenger_count"]
                 if selected_group else 0
             ),
+
             "group_optimisation_status": (
                 matching_results["group_optimisation_status"]
             ),
+
             "group_optimisation_message": (
                 matching_results["group_optimisation_message"]
             ),
@@ -732,12 +1320,1317 @@ def get_ride_offer_matches(offer_id):
         }), 200
 
     except Exception:
-        app.logger.exception("Ride offer matching failed")
+        app.logger.exception(
+            "Ride offer matching failed"
+        )
+
         return jsonify({
             "error": "Unable to retrieve potential matches right now.",
         }), 500
 
 
+
+# =========================================
+# PASSENGER DRIVER-OFFER MATCHING API
+# =========================================
+
+def _serialize_matching_value(value):
+    """Convert matching results into JSON-safe values."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+
+    if isinstance(value, Decimal):
+        return str(value)
+
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+
+    return str(value)
+
+
+@app.route(
+    "/api/ride-requests/<int:request_id>/matches",
+    methods=["GET"],
+)
+def get_ride_request_matches(request_id):
+    """
+    Find compatible, road-verified driver offers
+    for the signed-in passenger's saved ride request.
+    """
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    # Only verified students can search for driver offers.
+    if user.get("verification_status") != "demo_verified":
+        return jsonify({
+            "success": False,
+            "error": (
+                "Complete student demo verification before "
+                "searching for driver offers."
+            ),
+        }), 403
+
+    try:
+        matching_results = find_matching_offers_for_request(
+            ride_request_id=request_id,
+            passenger_id=user["id"],
+            verify_road_routes=True,
+        )
+
+        matches = matching_results.get("matches", [])
+
+        serialised_matches = [
+            {
+                key: _serialize_matching_value(value)
+                for key, value in match.items()
+            }
+            for match in matches
+        ]
+
+        return jsonify({
+            "success": True,
+            "ride_request_id": request_id,
+
+            "match_count": len(serialised_matches),
+            "matches": serialised_matches,
+
+            "matching_status": "road_route_verification",
+
+            "verified_match_count": matching_results[
+                "verified_match_count"
+            ],
+
+            "rejected_match_count": matching_results[
+                "rejected_match_count"
+            ],
+
+            "pending_verification_count": matching_results[
+                "pending_verification_count"
+            ],
+
+            "message": matching_results["message"],
+
+            "booking_confirmed": False,
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error),
+        }), 404
+
+    except Exception:
+        app.logger.exception(
+            "Passenger driver-offer matching failed"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": (
+                "Unable to retrieve compatible driver offers right now."
+            ),
+        }), 500
+
+
+# =========================================
+# RIDE BOOKING API
+# =========================================
+
+@app.route(
+    "/api/ride-requests/<int:request_id>/bookings",
+    methods=["POST"],
+)
+def request_ride_booking(request_id):
+    """Allow a verified passenger to request seats on a driver offer."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    if user.get("verification_status") != "demo_verified":
+        return jsonify({
+            "success": False,
+            "error": "Complete student verification before requesting a booking.",
+        }), 403
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "A JSON request body is required.",
+        }), 400
+
+    offer_id = _positive_integer(data.get("offer_id"))
+
+    if offer_id is None:
+        return jsonify({
+            "success": False,
+            "error": "A valid driver offer ID is required.",
+        }), 400
+
+    try:
+        booking = create_ride_booking(
+            ride_request_id=request_id,
+            ride_offer_id=offer_id,
+            passenger_id=user["id"],
+        )
+
+        return jsonify({
+            "success": True,
+            "message": "Your booking request has been sent to the driver.",
+            "booking": {
+                key: _serialize_matching_value(value)
+                for key, value in booking.items()
+            },
+            "booking_confirmed": False,
+        }), 201
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error),
+        }), 409
+
+    except Exception:
+        app.logger.exception("Ride booking request failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to submit your booking request right now.",
+        }), 500
+
+
+@app.route(
+    "/api/my-booking-requests",
+    methods=["GET"],
+)
+def my_driver_booking_requests():
+    """Retrieve pending booking requests for the signed-in driver."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    if user.get("driver_verification_status") != "demo_verified":
+        return jsonify({
+            "success": False,
+            "error": "Complete driver verification to access booking requests.",
+        }), 403
+
+    try:
+        bookings = get_driver_booking_requests(user["id"])
+
+        return jsonify({
+            "success": True,
+            "booking_count": len(bookings),
+            "bookings": [
+                {
+                    key: _serialize_matching_value(value)
+                    for key, value in booking.items()
+                }
+                for booking in bookings
+            ],
+        }), 200
+
+    except Exception:
+        app.logger.exception("Driver booking requests retrieval failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to retrieve booking requests right now.",
+        }), 500
+
+
+@app.route(
+    "/api/my-bookings",
+    methods=["GET"],
+)
+def my_passenger_bookings():
+    """Retrieve booking history for the signed-in passenger."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        bookings = get_user_ride_bookings(user["id"])
+
+        return jsonify({
+            "success": True,
+            "booking_count": len(bookings),
+            "bookings": [
+                {
+                    key: _serialize_matching_value(value)
+                    for key, value in booking.items()
+                }
+                for booking in bookings
+            ],
+        }), 200
+
+    except Exception:
+        app.logger.exception("Passenger booking history retrieval failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to retrieve your bookings right now.",
+        }), 500
+
+
+@app.route(
+    "/api/bookings/<int:booking_id>/accept",
+    methods=["POST"],
+)
+def accept_booking(booking_id):
+    """Allow the verified driver who owns an offer to accept a booking."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    if user.get("driver_verification_status") != "demo_verified":
+        return jsonify({
+            "success": False,
+            "error": "Complete driver verification before accepting bookings.",
+        }), 403
+
+    try:
+        booking = accept_ride_booking(
+            booking_id=booking_id,
+            driver_id=user["id"],
+        )
+
+        return jsonify({
+            "success": True,
+            "message": "Booking confirmed and seats reserved successfully.",
+            "booking": {
+                key: _serialize_matching_value(value)
+                for key, value in booking.items()
+            },
+            "booking_confirmed": True,
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error),
+        }), 409
+
+    except Exception:
+        app.logger.exception("Booking acceptance failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to accept this booking right now.",
+        }), 500
+
+
+@app.route(
+    "/api/bookings/<int:booking_id>/reject",
+    methods=["POST"],
+)
+def reject_booking(booking_id):
+    """Allow the verified driver who owns an offer to reject a booking."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    if user.get("driver_verification_status") != "demo_verified":
+        return jsonify({
+            "success": False,
+            "error": "Complete driver verification before managing bookings.",
+        }), 403
+
+    try:
+        booking = reject_ride_booking(
+            booking_id=booking_id,
+            driver_id=user["id"],
+        )
+
+        return jsonify({
+            "success": True,
+            "message": "Booking request rejected. The passenger can search again.",
+            "booking": {
+                key: _serialize_matching_value(value)
+                for key, value in booking.items()
+            },
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error),
+        }), 409
+
+    except Exception:
+        app.logger.exception("Booking rejection failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to reject this booking right now.",
+        }), 500
+
+
+
+    # =========================================
+# COST-SHARING AND SIMULATED PAYMENT API
+# =========================================
+
+def _positive_integer(value):
+    """Convert a valid positive integer or numeric string to int."""
+    if isinstance(value, bool):
+        return None
+
+    if isinstance(value, int) and value > 0:
+        return value
+
+    if isinstance(value, str) and value.isdecimal():
+        parsed = int(value)
+        return parsed if parsed > 0 else None
+
+    return None
+
+
+def _serialize_payment_record(payment):
+    """Convert a database payment record into JSON-safe values."""
+
+    def serialise_value(value):
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+
+        # PyMySQL may return a MySQL TIME field as timedelta.
+        return str(value)
+
+    return {
+        "id": payment["id"],
+        "ride_offer_id": payment["ride_offer_id"],
+        "ride_request_id": payment["ride_request_id"],
+        "passenger_count": payment["passenger_count"],
+        "estimated_total_cost": str(payment["estimated_total_cost"]),
+        "gross_passenger_share": str(payment["gross_passenger_share"]),
+        "service_fee_amount": str(payment["service_fee_amount"]),
+        "driver_net_amount": str(payment["driver_net_amount"]),
+        "currency": payment.get("currency") or "GBP",
+        "payment_status": payment.get("payment_status"),
+        "passenger_name": payment.get("passenger_name"),
+        "driver_name": payment.get("driver_name"),
+        "origin_address": payment.get("origin_address"),
+        "destination_address": payment.get("destination_address"),
+        "travel_date": serialise_value(payment.get("travel_date")),
+        "departure_time": serialise_value(payment.get("departure_time")),
+        "created_at": serialise_value(payment.get("created_at")),
+        "updated_at": serialise_value(payment.get("updated_at")),
+    }
+
+
+@app.route(
+    "/api/ride-offers/<int:offer_id>/cost-sharing",
+    methods=["GET", "POST"],
+)
+def ride_offer_cost_sharing(offer_id):
+    """
+    Retrieve or prepare cost-sharing records for a driver's selected group.
+
+    GET is read-only.
+    POST recalculates the verified group and prepares simulated records.
+    """
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        # Confirm that the offer belongs to this driver and is still open.
+        offer = get_ride_offer_for_matching(
+            offer_id=offer_id,
+            driver_id=user["id"],
+        )
+
+        if offer is None:
+            return jsonify({
+                "error": "Ride offer not found or is no longer available.",
+            }), 404
+
+        # GET only retrieves records. It never creates payment records.
+        if request.method == "GET":
+            payments = get_ride_payments_for_offer(
+                ride_offer_id=offer_id,
+                driver_id=user["id"],
+            )
+
+            return jsonify({
+                "success": True,
+                "demo_only": True,
+                "offer_id": offer_id,
+                "payment_count": len(payments),
+                "payments": [
+                    _serialize_payment_record(payment)
+                    for payment in payments
+                ],
+            }), 200
+
+        if offer.get("estimated_total_cost") is None:
+            return jsonify({
+                "error": "This ride offer has no saved estimated journey cost.",
+            }), 409
+
+        # Re-run matching on the server. Never trust passenger IDs or
+        # selected request IDs submitted by the browser.
+        matching_results = find_matching_results_for_offer(
+            offer_id=offer_id,
+            driver_id=user["id"],
+            verify_road_routes=True,
+        )
+
+        selected_group = matching_results.get("selected_group")
+        matches = matching_results.get("matches") or []
+
+        if (
+            not isinstance(selected_group, dict)
+            or selected_group.get("status") != "selected_group"
+        ):
+            return jsonify({
+                "error": (
+                    matching_results.get("group_optimisation_message")
+                    or "No road-verified passenger group is available."
+                ),
+                "group_optimisation_status": matching_results.get(
+                    "group_optimisation_status"
+                ),
+                "demo_only": True,
+            }), 409
+
+        raw_request_ids = selected_group.get("request_ids")
+
+        if not isinstance(raw_request_ids, list) or not raw_request_ids:
+            return jsonify({
+                "error": "The selected group contains no valid passenger requests.",
+            }), 409
+
+        request_ids = [
+            _positive_integer(request_id)
+            for request_id in raw_request_ids
+        ]
+
+        if any(request_id is None for request_id in request_ids):
+            return jsonify({
+                "error": "The selected group contains an invalid request ID.",
+            }), 409
+
+        if len(set(request_ids)) != len(request_ids):
+            return jsonify({
+                "error": "The selected group contains duplicate requests.",
+            }), 409
+
+        total_passenger_count = _positive_integer(
+            selected_group.get("passenger_count")
+        )
+        available_seats = _positive_integer(
+            offer.get("available_seats")
+        )
+
+        if total_passenger_count is None or available_seats is None:
+            return jsonify({
+                "error": "The selected passenger group or available seat count is invalid.",
+            }), 409
+
+        if total_passenger_count > available_seats:
+            return jsonify({
+                "error": "The selected group exceeds the driver's available seats.",
+            }), 409
+
+        matches_by_request = {
+            str(match.get("request_id")): match
+            for match in matches
+            if isinstance(match, dict)
+            and match.get("request_id") is not None
+        }
+
+        selected_matches = []
+        passenger_seat_total = 0
+
+        for request_id in request_ids:
+            match = matches_by_request.get(str(request_id))
+
+            if match is None:
+                return jsonify({
+                    "error": (
+                        "A selected passenger request is missing from the "
+                        "matching results. Refresh and try again."
+                    ),
+                }), 409
+
+            if match.get("road_route_status") != "accepted":
+                return jsonify({
+                    "error": (
+                        "Cost sharing is only available for passengers "
+                        "whose road routes have been verified."
+                    ),
+                }), 409
+
+            passenger_id = _positive_integer(
+                match.get("passenger_id")
+            )
+            passenger_count = _positive_integer(
+                match.get("passenger_count")
+            )
+
+            if passenger_id is None or passenger_count is None:
+                return jsonify({
+                    "error": (
+                        "A selected passenger is missing valid account "
+                        "or passenger-count information."
+                    ),
+                }), 409
+
+            passenger_seat_total += passenger_count
+
+            selected_matches.append({
+                "request_id": request_id,
+                "passenger_id": passenger_id,
+                "passenger_count": passenger_count,
+            })
+
+        if passenger_seat_total != total_passenger_count:
+            return jsonify({
+                "error": (
+                    "The selected group's passenger count does not match "
+                    "its ride requests. Refresh and try again."
+                ),
+            }), 409
+
+        # Create one idempotent payment record per selected ride request.
+        # The database function independently checks the saved offer cost.
+        for selected in selected_matches:
+            create_ride_payment(
+                ride_offer_id=offer_id,
+                ride_request_id=selected["request_id"],
+                driver_id=user["id"],
+                passenger_id=selected["passenger_id"],
+                passenger_count=selected["passenger_count"],
+                estimated_total_cost=offer["estimated_total_cost"],
+                total_passenger_count=total_passenger_count,
+                currency=offer.get("currency") or "GBP",
+            )
+
+        saved_payments = get_ride_payments_for_offer(
+            ride_offer_id=offer_id,
+            driver_id=user["id"],
+        )
+
+        selected_request_ids = set(request_ids)
+
+        current_group_payments = [
+            payment
+            for payment in saved_payments
+            if payment.get("ride_request_id") in selected_request_ids
+        ]
+
+        return jsonify({
+            "success": True,
+            "demo_only": True,
+            "offer_id": offer_id,
+            "estimated_total_cost": str(offer["estimated_total_cost"]),
+            "currency": offer.get("currency") or "GBP",
+            "service_fee_rate": "0.05",
+            "group_size": len(request_ids),
+            "group_passenger_count": total_passenger_count,
+            "payment_count": len(current_group_payments),
+            "payments": [
+                _serialize_payment_record(payment)
+                for payment in current_group_payments
+            ],
+            "message": (
+                "Cost-sharing records have been prepared for the selected, "
+                "road-verified passenger group. No real payment has been taken."
+            ),
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "error": str(error),
+            "demo_only": True,
+        }), 409
+
+    except Exception:
+        app.logger.exception(
+            "Ride offer cost-sharing preparation failed"
+        )
+
+        return jsonify({
+            "error": "Unable to prepare cost-sharing records right now.",
+            "demo_only": True,
+        }), 500
+
+
+@app.route("/api/my-ride-payments", methods=["GET"])
+def my_ride_payments():
+    """Return simulated payment records belonging to the signed-in user."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        payments = get_user_ride_payments(user["id"])
+
+        return jsonify({
+            "success": True,
+            "demo_only": True,
+            "payment_count": len(payments),
+            "payments": [
+                _serialize_payment_record(payment)
+                for payment in payments
+            ],
+        }), 200
+
+    except Exception:
+        app.logger.exception(
+            "Passenger ride-payment retrieval failed"
+        )
+
+        return jsonify({
+            "error": "Unable to retrieve your cost-sharing records right now.",
+            "demo_only": True,
+        }), 500
+
+
+@app.route(
+    "/api/ride-payments/<int:payment_id>/demo-status",
+    methods=["POST"],
+)
+def update_demo_ride_payment_status(payment_id):
+    """Update a passenger-owned simulated payment status."""
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "A JSON request body is required.",
+        }), 400
+
+    new_status = data.get("payment_status")
+
+    if (
+    not isinstance(new_status, str)
+    or new_status not in {"paid_demo", "failed_demo"}
+    ):
+        return jsonify({
+            "error": "Choose paid_demo or failed_demo.",
+            "demo_only": True,
+        }), 400
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        # Only allow the passenger who owns the record to update it.
+        owned_payments = get_user_ride_payments(user["id"])
+
+        existing = next(
+            (
+                payment
+                for payment in owned_payments
+                if payment.get("id") == payment_id
+            ),
+            None,
+        )
+
+        if existing is None:
+            return jsonify({
+                "error": "Payment record not found for this passenger.",
+                "demo_only": True,
+            }), 404
+
+        if existing.get("payment_status") == "paid_demo":
+            return jsonify({
+                "error": "This simulated payment has already been marked as paid.",
+                "payment_status": "paid_demo",
+                "demo_only": True,
+            }), 409
+
+        payment = set_demo_payment_status(
+            payment_id=payment_id,
+            passenger_id=user["id"],
+            payment_status=new_status,
+        )
+
+        return jsonify({
+            "success": True,
+            "demo_only": True,
+            "payment": _serialize_payment_record(payment),
+            "message": (
+                "Simulated payment status updated. "
+                "No real money was transferred."
+            ),
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "error": str(error),
+            "demo_only": True,
+        }), 404
+
+    except Exception:
+        app.logger.exception(
+            "Simulated ride-payment status update failed"
+        )
+
+        return jsonify({
+            "error": "Unable to update the simulated payment status right now.",
+            "demo_only": True,
+        }), 500
+
+
+
+# ==========================================================
+# UNEXPECTED TRIP COST ADJUSTMENT API
+# ==========================================================
+
+ADJUSTMENT_INCIDENT_TYPES = {
+    "traffic",
+    "accident",
+    "road_closure",
+    "vehicle_issue",
+    "other",
+}
+
+
+def _serialize_adjustment_record(record):
+    """Convert adjustment records and nested passengers to JSON."""
+
+    def serialize(value):
+        if isinstance(value, dict):
+            return {
+                key: serialize(item)
+                for key, item in value.items()
+            }
+
+        if isinstance(value, (list, tuple)):
+            return [
+                serialize(item)
+                for item in value
+            ]
+
+        if value is None or isinstance(
+            value,
+            (str, int, float, bool),
+        ):
+            return value
+
+        if isinstance(value, Decimal):
+            return str(value)
+
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+
+        # Supports MySQL TIME values returned as timedelta.
+        return str(value)
+
+    return serialize(record)
+
+
+def validate_adjustment_payload(data):
+    """Validate a driver-submitted unexpected-cost adjustment."""
+
+    if not isinstance(data, dict):
+        return None, "A JSON request body is required."
+
+    incident_type = data.get("incident_type")
+    description = data.get("description")
+    raw_cost = data.get("additional_total_cost")
+
+    if (
+        not isinstance(incident_type, str)
+        or incident_type not in ADJUSTMENT_INCIDENT_TYPES
+    ):
+        return None, "Choose a valid incident type."
+
+    if not isinstance(description, str):
+        return None, "An incident explanation is required."
+
+    description = description.strip()
+
+    if not description:
+        return None, "An incident explanation is required."
+
+    if len(description) > 500:
+        return None, "The explanation must be 500 characters or fewer."
+
+    if (
+        isinstance(raw_cost, bool)
+        or not isinstance(raw_cost, (str, int, float, Decimal))
+    ):
+        return None, "Enter a valid additional trip cost."
+
+    try:
+        additional_cost = Decimal(str(raw_cost))
+
+    except (InvalidOperation, TypeError, ValueError):
+        return None, "Enter a valid additional trip cost."
+
+    if (
+        not additional_cost.is_finite()
+        or additional_cost <= Decimal("0")
+        or additional_cost > Decimal("99999999.99")
+    ):
+        return None, (
+            "Additional trip cost must be greater than zero "
+            "and within the supported limit."
+        )
+
+    return {
+        "incident_type": incident_type,
+        "description": description,
+        "additional_total_cost": additional_cost,
+    }, None
+
+
+@app.route(
+    "/api/ride-offers/<int:offer_id>/cost-adjustments",
+    methods=["GET", "POST"],
+)
+def ride_offer_cost_adjustments(offer_id):
+    """
+    Retrieve or create unexpected-trip adjustments.
+
+    Only the authenticated driver who owns the offer can
+    retrieve or create its adjustment history.
+    """
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        # GET only retrieves existing adjustment history.
+        if request.method == "GET":
+
+            adjustments = get_ride_cost_adjustments_for_offer(
+                ride_offer_id=offer_id,
+                driver_id=user["id"],
+            )
+
+            return jsonify({
+                "success": True,
+                "demo_only": True,
+                "offer_id": offer_id,
+                "adjustment_count": len(adjustments),
+                "adjustments": [
+                    _serialize_adjustment_record(adjustment)
+                    for adjustment in adjustments
+                ],
+            }), 200
+
+        # Confirm that this open offer belongs to the signed-in driver.
+        offer = get_ride_offer_for_matching(
+            offer_id=offer_id,
+            driver_id=user["id"],
+        )
+
+        if offer is None:
+            return jsonify({
+                "success": False,
+                "error": (
+                    "Ride offer not found or is no longer available."
+                ),
+                "demo_only": True,
+            }), 404
+
+        # Validate the submitted incident and additional cost.
+        data = request.get_json(silent=True)
+
+        payload, validation_error = validate_adjustment_payload(data)
+
+        if validation_error:
+            return jsonify({
+                "success": False,
+                "error": validation_error,
+                "demo_only": True,
+            }), 400
+
+        # Re-run matching on the server.
+        # Never trust passenger IDs or request IDs from the browser.
+        matching_results = find_matching_results_for_offer(
+            offer_id=offer_id,
+            driver_id=user["id"],
+            verify_road_routes=True,
+        )
+
+        selected_group = matching_results.get("selected_group")
+        matches = matching_results.get("matches") or []
+
+        if (
+            not isinstance(selected_group, dict)
+            or selected_group.get("status") != "selected_group"
+        ):
+            return jsonify({
+                "success": False,
+                "error": (
+                    matching_results.get("group_optimisation_message")
+                    or "No road-verified passenger group is available."
+                ),
+                "group_optimisation_status": matching_results.get(
+                    "group_optimisation_status"
+                ),
+                "demo_only": True,
+            }), 409
+
+        # Extract and validate the selected group's request IDs.
+        raw_request_ids = selected_group.get("request_ids")
+
+        if not isinstance(raw_request_ids, list) or not raw_request_ids:
+            return jsonify({
+                "success": False,
+                "error": (
+                    "The selected group contains no valid passenger requests."
+                ),
+                "demo_only": True,
+            }), 409
+
+        request_ids = [
+            _positive_integer(request_id)
+            for request_id in raw_request_ids
+        ]
+
+        if any(request_id is None for request_id in request_ids):
+            return jsonify({
+                "success": False,
+                "error": (
+                    "The selected group contains an invalid request ID."
+                ),
+                "demo_only": True,
+            }), 409
+
+        if len(set(request_ids)) != len(request_ids):
+            return jsonify({
+                "success": False,
+                "error": (
+                    "The selected group contains duplicate requests."
+                ),
+                "demo_only": True,
+            }), 409
+
+        # Validate the selected passenger count and available seats.
+        selected_group_passenger_count = _positive_integer(
+            selected_group.get("passenger_count")
+        )
+
+        available_seats = _positive_integer(
+            offer.get("available_seats")
+        )
+
+        if (
+            selected_group_passenger_count is None
+            or available_seats is None
+        ):
+            return jsonify({
+                "success": False,
+                "error": (
+                    "The selected passenger group or available seat count "
+                    "is invalid."
+                ),
+                "demo_only": True,
+            }), 409
+
+        if selected_group_passenger_count > available_seats:
+            return jsonify({
+                "success": False,
+                "error": (
+                    "The selected group exceeds the driver's available seats."
+                ),
+                "demo_only": True,
+            }), 409
+
+        # Index the freshly verified matches by ride request ID.
+        matches_by_request = {
+            str(match.get("request_id")): match
+            for match in matches
+            if isinstance(match, dict)
+            and match.get("request_id") is not None
+        }
+
+        selected_passengers = []
+        passenger_seat_total = 0
+
+        # Build the passenger list exclusively from server-side matches.
+        for request_id in request_ids:
+
+            match = matches_by_request.get(str(request_id))
+
+            if match is None:
+                return jsonify({
+                    "success": False,
+                    "error": (
+                        "A selected passenger request is missing from the "
+                        "matching results. Refresh and try again."
+                    ),
+                    "demo_only": True,
+                }), 409
+
+            if match.get("road_route_status") != "accepted":
+                return jsonify({
+                    "success": False,
+                    "error": (
+                        "Adjustments are only available for passengers "
+                        "whose road routes have been verified."
+                    ),
+                    "demo_only": True,
+                }), 409
+
+            passenger_id = _positive_integer(
+                match.get("passenger_id")
+            )
+
+            passenger_count = _positive_integer(
+                match.get("passenger_count")
+            )
+
+            if passenger_id is None or passenger_count is None:
+                return jsonify({
+                    "success": False,
+                    "error": (
+                        "A selected passenger is missing valid account "
+                        "or passenger-count information."
+                    ),
+                    "demo_only": True,
+                }), 409
+
+            passenger_seat_total += passenger_count
+
+            selected_passengers.append({
+                "request_id": request_id,
+                "passenger_id": passenger_id,
+                "passenger_count": passenger_count,
+                "road_route_status": "accepted",
+            })
+
+        # Confirm the group seat count matches the individual requests.
+        if passenger_seat_total != selected_group_passenger_count:
+            return jsonify({
+                "success": False,
+                "error": (
+                    "The selected group's passenger count does not match "
+                    "its ride requests. Refresh and try again."
+                ),
+                "demo_only": True,
+            }), 409
+
+        # Create the adjustment using the server-verified passenger group.
+        adjustment = create_ride_cost_adjustment(
+            ride_offer_id=offer_id,
+            driver_id=user["id"],
+            additional_total_cost=payload["additional_total_cost"],
+            incident_type=payload["incident_type"],
+            description=payload["description"],
+            selected_passengers=selected_passengers,
+            selected_group_passenger_count=(
+                selected_group_passenger_count
+            ),
+        )
+
+        return jsonify({
+            "success": True,
+            "demo_only": True,
+            "adjustment": _serialize_adjustment_record(adjustment),
+            "message": (
+                "Unexpected-trip cost adjustment recorded successfully. "
+                "Passenger contributions have been calculated. "
+                "No real payment has been taken."
+            ),
+        }), 201
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error),
+            "demo_only": True,
+        }), 409
+
+    except Exception:
+        app.logger.exception(
+            "Unexpected-trip cost adjustment operation failed"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": (
+                "Unable to process the trip cost adjustment right now."
+            ),
+            "demo_only": True,
+        }), 500
+
+
+@app.route(
+    "/api/my-ride-cost-adjustments",
+    methods=["GET"],
+)
+def my_ride_cost_adjustments():
+    """Retrieve unexpected-trip adjustments belonging to the passenger."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        adjustments = get_user_ride_cost_adjustments(
+            passenger_id=user["id"],
+        )
+
+        return jsonify({
+            "success": True,
+            "demo_only": True,
+            "adjustment_count": len(adjustments),
+            "adjustments": [
+                _serialize_adjustment_record(adjustment)
+                for adjustment in adjustments
+            ],
+        }), 200
+
+    except Exception:
+        app.logger.exception(
+            "Passenger cost-adjustment retrieval failed"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": (
+                "Unable to retrieve your trip cost adjustments."
+            ),
+            "demo_only": True,
+        }), 500
+
+
+@app.route(
+    "/api/ride-cost-adjustments/<int:adjustment_payment_id>/demo-status",
+    methods=["POST"],
+)
+def update_demo_adjustment_payment_status(adjustment_payment_id):
+    """
+    Update a passenger-owned simulated adjustment payment status.
+
+    Only the passenger who owns the adjustment can update it.
+    A paid adjustment cannot be changed again.
+    """
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "A JSON request body is required.",
+            "demo_only": True,
+        }), 400
+
+    new_status = data.get("payment_status")
+
+    if (
+        not isinstance(new_status, str)
+        or new_status not in {"paid_demo", "failed_demo"}
+    ):
+        return jsonify({
+            "success": False,
+            "error": "Choose paid_demo or failed_demo.",
+            "demo_only": True,
+        }), 400
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        # Confirm that this adjustment belongs to the signed-in passenger.
+        owned_adjustments = get_user_ride_cost_adjustments(
+            passenger_id=user["id"],
+        )
+
+        existing = next(
+            (
+                adjustment
+                for adjustment in owned_adjustments
+                if adjustment.get("adjustment_payment_id")
+                == adjustment_payment_id
+            ),
+            None,
+        )
+
+        if existing is None:
+            return jsonify({
+                "success": False,
+                "error": (
+                    "Adjustment payment not found for this passenger."
+                ),
+                "demo_only": True,
+            }), 404
+
+        if existing.get("payment_status") == "paid_demo":
+            return jsonify({
+                "success": False,
+                "error": (
+                    "This adjustment has already been marked as paid."
+                ),
+                "payment_status": "paid_demo",
+                "demo_only": True,
+            }), 409
+
+        payment = set_demo_adjustment_payment_status(
+            adjustment_payment_id=adjustment_payment_id,
+            passenger_id=user["id"],
+            payment_status=new_status,
+        )
+
+        return jsonify({
+            "success": True,
+            "demo_only": True,
+            "payment": _serialize_adjustment_record(payment),
+            "message": (
+                "Simulated adjustment payment status updated. "
+                "No real money was transferred."
+            ),
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error),
+            "demo_only": True,
+        }), 409
+
+    except Exception:
+        app.logger.exception(
+            "Unexpected-trip simulated payment update failed"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": (
+                "Unable to update the simulated adjustment payment."
+            ),
+            "demo_only": True,
+        }), 500
+
+    # =========================================
+# APPLICATION ENTRY POINT
+# =========================================
 
 if __name__ == "__main__":
     app.run(debug=True)

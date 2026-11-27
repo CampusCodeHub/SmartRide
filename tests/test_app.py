@@ -1,4 +1,3 @@
-
 from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 from html import unescape
@@ -437,6 +436,7 @@ def valid_ride_offer_data():
         "departure_time": "09:30",
         "available_seats": "3",
         "max_detour": "15",
+        "estimated_total_cost": "60.00",
     }
 
 
@@ -525,6 +525,7 @@ def test_offer_ride_post_rejects_inactive_account(client):
 
 
 def test_offer_ride_post_allows_pending_verification(client):
+    from decimal import Decimal
     user = mock_authenticated_user()
     assert user["verification_status"] == "pending"
 
@@ -569,6 +570,8 @@ def test_offer_ride_post_allows_pending_verification(client):
         departure_time="09:30",
         available_seats=3,
         max_detour_minutes=15,
+        estimated_total_cost=Decimal("60.00"),
+        currency="GBP",
     )
 
 

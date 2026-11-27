@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -247,6 +248,32 @@
             line-height: 1.5;
         }
 
+        .group-stop-list {
+            display: grid;
+            gap: 8px;
+            padding-left: 24px;
+            margin: 10px 0 0;
+        }
+
+        .group-stop-list li {
+            padding: 10px 12px;
+            background: #f3f4ec;
+            border-radius: 9px;
+            color: #24343b;
+            line-height: 1.45;
+        }
+
+        .group-stop-list li strong {
+            display: block;
+            color: #101a20;
+        }
+
+        .group-passenger-metrics {
+            margin-top: 8px;
+            color: #59666a;
+            font-size: 0.88rem;
+        }
+
         /* Journey map */
 
         .journey-map-panel {
@@ -329,6 +356,45 @@
             font-size: 0.9rem;
         }
 
+        /* Navigation after publishing an offer */
+
+        .offer-result-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 13px;
+            margin-top: 25px;
+        }
+
+        .offer-result-actions .journey-submit-button {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            width: 100%;
+            box-sizing: border-box;
+            margin-top: 0;
+            text-align: center;
+        }
+
+        .offer-result-secondary-links {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px 22px;
+            margin-top: 5px;
+        }
+
+        .offer-result-secondary-links a {
+            color: #159b75;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .offer-result-secondary-links a:hover {
+            text-decoration: underline;
+        }
+
         @media (max-width: 600px) {
             .match-details,
             .group-details {
@@ -348,6 +414,12 @@
             #journey-map {
                 height: 300px;
             }
+
+            .offer-result-secondary-links {
+                flex-direction: column;
+                align-items: stretch;
+                text-align: center;
+            }
         }
     </style>
 </head>
@@ -356,6 +428,7 @@
 
     <header class="site-header journey-header">
         <nav class="navbar" aria-label="Main navigation">
+
             <a class="brand journey-brand" href="/">
                 <span class="brand-icon">S</span>
                 <span>smart<span class="brand-highlight">ride.</span></span>
@@ -365,6 +438,7 @@
                 <a href="/#features">Features</a>
                 <a href="/#how-it-works">How it works</a>
                 <a href="{{ url_for('find_ride') }}">Find a ride</a>
+                <a href="{{ url_for('dashboard') }}">Dashboard</a>
             </div>
 
             <a class="nav-button journey-home-button" href="/">
@@ -540,6 +614,11 @@
                             <div id="group-passenger-list"></div>
                         </div>
 
+                        <div class="group-passengers">
+                            <h4>Recommended pickup and drop-off order</h4>
+                            <ol class="group-stop-list" id="group-stop-list"></ol>
+                        </div>
+
                         <p
                             class="group-message"
                             id="group-message"
@@ -568,10 +647,30 @@
 
                 </section>
 
-                <a class="journey-submit-button" href="{{ url_for('offer_ride') }}">
-                    Create another offer
-                    <span aria-hidden="true">↗</span>
-                </a>
+                <!-- Navigation after publishing -->
+
+                <div class="offer-result-actions">
+
+                    <a
+                        class="journey-submit-button"
+                        href="{{ url_for('ride_offer_match_page', offer_id=offer.offer_id) }}">
+                        Open Passenger Matches
+                        <span aria-hidden="true">→</span>
+                    </a>
+
+                    <div class="offer-result-secondary-links">
+
+                        <a href="{{ url_for('dashboard') }}">
+                            View my dashboard
+                        </a>
+
+                        <a href="{{ url_for('offer_ride') }}">
+                            Create another offer ↗
+                        </a>
+
+                    </div>
+
+                </div>
 
                 <p>
                     <a href="{{ url_for('find_ride') }}">Looking for a ride instead?</a>

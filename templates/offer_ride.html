@@ -1,7 +1,6 @@
 
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,10 +14,38 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
     <title>Offer a Ride | SmartRide</title>
+
+    <!-- Clerk UI -->
+    <script
+        defer
+        crossorigin="anonymous"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/ui@1/dist/ui.browser.js">
+    </script>
+
+    <!-- Clerk authentication -->
+    <script
+        defer
+        crossorigin="anonymous"
+        data-clerk-publishable-key="{{ clerk_publishable_key }}"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
+    </script>
+
+    <!-- Location autocomplete -->
+    <script
+        defer
+        src="{{ url_for('static', filename='js/location-autocomplete.js') }}">
+    </script>
+
+    <!-- Authenticated ride offer submission -->
+    <script
+        defer
+        src="{{ url_for('static', filename='js/offer-ride.js') }}">
+    </script>
 </head>
 
 <body class="journey-page">
 
+    <!-- HEADER -->
     <header class="site-header journey-header">
         <nav class="navbar" aria-label="Main navigation">
 
@@ -28,9 +55,9 @@
             </a>
 
             <div class="nav-links">
-                <a href="/#features">Features</a>
-                <a href="/#how-it-works">How it works</a>
                 <a href="{{ url_for('find_ride') }}">Find a ride</a>
+                <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
+                <a href="{{ url_for('dashboard') }}">Dashboard</a>
             </div>
 
             <a class="nav-button journey-home-button" href="/">
@@ -41,8 +68,10 @@
     </header>
 
 
+    <!-- MAIN CONTENT -->
     <main class="journey-main">
 
+        <!-- INTRODUCTION -->
         <section class="journey-intro">
 
             <span class="eyebrow">DRIVER ZONE</span>
@@ -63,6 +92,7 @@
         </section>
 
 
+        <!-- RIDE OFFER FORM AND INFORMATION -->
         <section class="journey-search-layout">
 
             <form
@@ -71,6 +101,7 @@
                 method="POST"
             >
 
+                <!-- FORM HEADING -->
                 <div class="journey-form-heading">
 
                     <div>
@@ -86,6 +117,7 @@
                 </div>
 
 
+                <!-- SERVER-SIDE ERROR -->
                 {% if error %}
                     <div class="journey-error" role="alert">
                         <span aria-hidden="true">!</span>
@@ -94,8 +126,10 @@
                 {% endif %}
 
 
+                <!-- FORM FIELDS -->
                 <div class="journey-fields">
 
+                    <!-- STARTING LOCATION -->
                     <div class="journey-field full-width">
 
                         <label for="origin">
@@ -107,8 +141,9 @@
                             type="text"
                             id="origin"
                             name="origin"
+                            class="location-autocomplete"
                             placeholder="e.g. Edinburgh Waverley"
-                            autocomplete="street-address"
+                            autocomplete="off"
                             maxlength="200"
                             required
                             value="{{ form_data.get('origin', '') if form_data else '' }}"
@@ -117,6 +152,7 @@
                     </div>
 
 
+                    <!-- DESTINATION -->
                     <div class="journey-field full-width">
 
                         <label for="destination">
@@ -128,7 +164,9 @@
                             type="text"
                             id="destination"
                             name="destination"
+                            class="location-autocomplete"
                             placeholder="e.g. Edinburgh Napier University"
+                            autocomplete="off"
                             maxlength="200"
                             required
                             value="{{ form_data.get('destination', '') if form_data else '' }}"
@@ -137,6 +175,7 @@
                     </div>
 
 
+                    <!-- TRAVEL DATE -->
                     <div class="journey-field">
 
                         <label for="travel_date">
@@ -156,6 +195,7 @@
                     </div>
 
 
+                    <!-- DEPARTURE TIME -->
                     <div class="journey-field">
 
                         <label for="departure_time">
@@ -174,6 +214,7 @@
                     </div>
 
 
+                    <!-- AVAILABLE SEATS -->
                     <div class="journey-field">
 
                         <label for="available_seats">
@@ -214,6 +255,7 @@
                     </div>
 
 
+                    <!-- MAXIMUM DETOUR -->
                     <div class="journey-field">
 
                         <label for="max_detour">
@@ -253,18 +295,57 @@
 
                     </div>
 
+
+                    <!-- ESTIMATED JOURNEY COST -->
+                    <div class="journey-field full-width">
+
+                        <label for="estimated_total_cost">
+                            <span class="field-icon" aria-hidden="true">£</span>
+                            Estimated total journey cost
+                        </label>
+
+                        <input
+                            type="number"
+                            id="estimated_total_cost"
+                            name="estimated_total_cost"
+                            min="0.01"
+                            max="99999999.99"
+                            step="0.01"
+                            inputmode="decimal"
+                            placeholder="e.g. 60.00"
+                            required
+                            value="{{ form_data.get('estimated_total_cost', '') if form_data else '' }}"
+                            aria-describedby="estimated-cost-hint"
+                        >
+
+                        <span
+                            class="journey-field-hint"
+                            id="estimated-cost-hint"
+                        >
+                            Enter the estimated total cost of your entire journey in GBP (£), not the amount per passenger.
+                        </span>
+
+                    </div>
+
                 </div>
 
 
+                <!-- PROTOTYPE INFORMATION -->
                 <div class="journey-prototype-note">
+
                     <span aria-hidden="true">ⓘ</span>
+
                     <p>
                         Your ride offer will be saved to SmartRide.
-                        Make sure your journey details and available seats are accurate.
+                        The estimated journey cost will be used to calculate
+                        indicative passenger contributions and a transparent
+                        service fee after matching. No real payment is collected.
                     </p>
+
                 </div>
 
 
+                <!-- SUBMIT BUTTON -->
                 <button class="journey-submit-button" type="submit">
                     Publish ride offer
                     <span aria-hidden="true">↗</span>
@@ -273,12 +354,19 @@
             </form>
 
 
+            <!-- SIDE INFORMATION CARD -->
             <aside class="journey-side-card">
 
                 <div class="journey-side-top">
-                    <span class="journey-side-icon" aria-hidden="true">✳</span>
+
+                    <span class="journey-side-icon" aria-hidden="true">
+                        ✳
+                    </span>
+
                     <span class="eyebrow">DRIVE SMARTER TOGETHER</span>
+
                 </div>
+
 
                 <h2>You're driving. Make the journey count.</h2>
 
@@ -288,45 +376,60 @@
                 </p>
 
 
+                <!-- BENEFIT 1 -->
                 <div class="journey-benefit">
 
                     <span class="benefit-check">✓</span>
 
                     <div>
                         <strong>Share available seats</strong>
-                        <p>Tell students how many passengers you can accommodate.</p>
+
+                        <p>
+                            Tell students how many passengers you can accommodate.
+                        </p>
                     </div>
 
                 </div>
 
 
+                <!-- BENEFIT 2 -->
                 <div class="journey-benefit">
 
                     <span class="benefit-check">✓</span>
 
                     <div>
                         <strong>Stay in control</strong>
-                        <p>Set the additional travel time you are comfortable with.</p>
+
+                        <p>
+                            Set the additional travel time you are comfortable with.
+                        </p>
                     </div>
 
                 </div>
 
 
+                <!-- BENEFIT 3 -->
                 <div class="journey-benefit">
 
                     <span class="benefit-check">✓</span>
 
                     <div>
-                        <strong>Reach fellow students</strong>
-                        <p>Make your planned journey discoverable to potential passengers.</p>
+                        <strong>Transparent cost sharing</strong>
+
+                        <p>
+                            Give passengers an estimated journey cost before they join your ride.
+                        </p>
                     </div>
 
                 </div>
 
 
                 <div class="journey-side-footer">
+
                     <span class="side-footer-dot"></span>
+
                     BUILT AROUND STUDENT DRIVERS
+
                 </div>
 
             </aside>
@@ -336,6 +439,7 @@
     </main>
 
 
+    <!-- FOOTER -->
     <footer class="journey-footer">
 
         <a class="brand journey-brand" href="/">

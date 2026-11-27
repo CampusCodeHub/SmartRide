@@ -178,7 +178,7 @@ The group selection process prioritises:
 
 The current implementation supports evaluating up to four passenger requests in a group and screens up to ten matching candidates.
 
-The selected group includes information about its passengers, route stops, journey duration and additional travel time.
+The selected group includes passenger-level detour calculations, an ordered pickup/drop-off itinerary, seat utilisation, journey duration and additional travel time. The driver-facing dashboard explains the selection criteria and clearly labels the result as a recommendation rather than a confirmed booking.
 
 ### 8. Matching Results Dashboard and Maps
 

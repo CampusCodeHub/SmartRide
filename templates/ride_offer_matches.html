@@ -1,0 +1,1222 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#101a20">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+    >
+
+    <link
+        rel="stylesheet"
+        href="{{ url_for('static', filename='css/style.css') }}"
+    >
+
+    <!-- Leaflet map stylesheet -->
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        crossorigin=""
+    >
+
+    <!-- Clerk -->
+    <script
+        defer
+        crossorigin="anonymous"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/ui@1/dist/ui.browser.js">
+    </script>
+
+    <script
+        defer
+        crossorigin="anonymous"
+        data-clerk-publishable-key="{{ clerk_publishable_key }}"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
+    </script>
+
+    <!-- Load Leaflet before the matching JavaScript -->
+    <script
+        defer
+        src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        crossorigin="">
+    </script>
+
+    <script
+        defer
+        src="{{ url_for('static', filename='js/ride-matches.js') }}">
+    </script>
+
+    <title>Passenger Matches | SmartRide</title>
+
+    <style>
+        .matches-main {
+            width: min(1050px, 92%);
+            margin: 55px auto 90px;
+        }
+
+        .matches-heading {
+            margin-bottom: 30px;
+        }
+
+        .matches-heading h1 {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: clamp(2rem, 5vw, 2.8rem);
+            color: #17252c;
+            margin: 12px 0;
+        }
+
+        .matches-heading h1 span {
+            color: #36c99b;
+        }
+
+        .matches-heading p {
+            color: #82939a;
+            line-height: 1.7;
+        }
+
+        /* Journey map */
+
+        .journey-map-panel {
+            margin: 25px 0;
+            padding: 24px;
+            background: #ffffff;
+            border-radius: 18px;
+            color: #17252c;
+        }
+
+        .journey-map-heading h2 {
+            font-family: 'Space Grotesk', sans-serif;
+            margin: 10px 0;
+        }
+
+        .journey-map-heading p {
+            color: #82939a;
+            line-height: 1.6;
+        }
+
+        #journey-map {
+            width: 100%;
+            height: 420px;
+            margin-top: 18px;
+            border-radius: 14px;
+            z-index: 1;
+        }
+
+        .journey-route-summary {
+            margin-top: 14px;
+            padding: 12px 15px;
+            border-radius: 10px;
+            background: #f0f3ed;
+            color: #42545a;
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        .journey-map-legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px 20px;
+            margin-top: 16px;
+            padding: 15px;
+            border: 1px solid #e7ece8;
+            border-radius: 12px;
+            background: #fbfcfa;
+        }
+
+        .map-legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            color: #526269;
+            font-size: 0.82rem;
+            line-height: 1.4;
+        }
+
+        .map-legend-line {
+            display: inline-block;
+            width: 29px;
+            height: 0;
+            flex: 0 0 29px;
+            border-top: 5px solid;
+            border-radius: 5px;
+        }
+
+        .map-legend-line.driver {
+            border-color: #159b75;
+        }
+
+        .map-legend-line.group {
+            border-color: #7447c8;
+        }
+
+        .map-legend-line.driver-fallback {
+            border-top: 4px dashed #159b75;
+        }
+
+        .map-legend-line.group-fallback {
+            border-top: 4px dashed #7447c8;
+        }
+
+        .map-legend-marker {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 23px;
+            height: 23px;
+            flex: 0 0 23px;
+            border-radius: 50%;
+            color: #ffffff;
+            font-size: 0.72rem;
+            font-weight: 800;
+        }
+
+        .map-legend-marker.start {
+            background: #159b75;
+        }
+
+        .map-legend-marker.end {
+            background: #e47b39;
+        }
+
+        .map-legend-marker.pickup {
+            background: #79ad39;
+        }
+
+        .map-legend-marker.dropoff {
+            background: #2878c8;
+        }
+
+        .map-legend-marker.numbered {
+            background: #7447c8;
+            border: 2px solid #ffffff;
+            outline: 1px solid #7447c8;
+        }
+
+        .map-legend-note {
+            width: 100%;
+            margin: 0;
+            color: #82939a;
+            font-size: 0.78rem;
+            line-height: 1.5;
+        }
+
+        /* Matching panels */
+
+        .matching-panel,
+        .group-panel {
+            margin-top: 25px;
+            padding: 26px;
+            border-radius: 20px;
+            background: #17252c;
+            color: #ffffff;
+        }
+
+        .matching-heading h2,
+        .group-panel h3 {
+            font-family: 'Space Grotesk', sans-serif;
+            color: #ffffff;
+            margin: 10px 0;
+        }
+
+        .matching-heading p {
+            color: #b7c7ce;
+            line-height: 1.7;
+        }
+
+        .matching-button {
+            margin-top: 18px;
+            padding: 14px 22px;
+            border: 0;
+            border-radius: 12px;
+            background: #b7f36b;
+            color: #101a20;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .matching-button:disabled {
+            opacity: .6;
+            cursor: wait;
+        }
+
+        .matching-status {
+            color: #d2dfe4;
+            line-height: 1.7;
+            margin-top: 18px;
+        }
+
+        .matching-status.error {
+            color: #ff9999;
+        }
+
+        .matching-status.success {
+            color: #54ddb0;
+        }
+
+        .match-list {
+            display: grid;
+            gap: 15px;
+            margin-top: 22px;
+        }
+
+        .match-card {
+            padding: 20px;
+            border-radius: 15px;
+            background: #ffffff;
+            color: #17252c;
+        }
+
+        .match-card h3 {
+            color: #17252c;
+        }
+
+        .match-details,
+        .group-details {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+            margin-top: 15px;
+        }
+
+        .match-detail {
+            padding: 13px;
+            background: #f0f3ed;
+            border-radius: 10px;
+        }
+
+        .match-detail span {
+            display: block;
+            color: #65747a;
+            font-size: .72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            margin-bottom: 6px;
+        }
+
+        .match-detail strong {
+            color: #17252c;
+        }
+
+        /* Optimised group panel */
+
+        .group-panel {
+            background: #20343a;
+            border: 1px solid rgba(54, 201, 155, .25);
+        }
+
+        .group-description,
+        .group-message {
+            color: #c2d1d5;
+            line-height: 1.7;
+        }
+
+        .group-message {
+            overflow-wrap: anywhere;
+        }
+
+        .group-passenger,
+        .group-stops li {
+            margin-top: 12px;
+            padding: 15px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, .07);
+            color: #ffffff;
+        }
+
+        .group-passenger p,
+        .group-stops li span {
+            display: block;
+            color: #c2d1d5;
+            line-height: 1.6;
+            margin-top: 7px;
+        }
+
+        .group-passenger-metrics {
+            color: #54ddb0 !important;
+        }
+
+        .group-stops {
+            padding-left: 20px;
+        }
+
+        /* Cost sharing panel */
+
+        .cost-sharing-panel {
+            margin-top: 25px;
+            padding: 26px;
+            border-radius: 20px;
+            background: #ffffff;
+            color: #17252c;
+            border: 1px solid #e3ebe4;
+        }
+
+        .cost-sharing-panel h3 {
+            margin: 10px 0;
+            color: #17252c;
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 1.35rem;
+        }
+
+        .cost-sharing-intro {
+            color: #65747a;
+            line-height: 1.7;
+            margin-bottom: 20px;
+        }
+
+        .cost-sharing-summary {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+            margin: 20px 0;
+        }
+
+        .cost-summary-item {
+            padding: 17px;
+            border-radius: 13px;
+            background: #f0f3ed;
+        }
+
+        .cost-summary-item span {
+            display: block;
+            color: #65747a;
+            font-size: .72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            margin-bottom: 8px;
+        }
+
+        .cost-summary-item strong {
+            color: #17252c;
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 1.35rem;
+        }
+
+        .cost-sharing-list {
+            display: grid;
+            gap: 12px;
+            margin-top: 18px;
+        }
+
+        .cost-payment-card {
+            padding: 18px;
+            border: 1px solid #e3ebe4;
+            border-radius: 13px;
+            background: #fbfcfa;
+        }
+
+        .cost-payment-heading {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .cost-payment-heading strong {
+            color: #17252c;
+        }
+
+        .cost-payment-status {
+            display: inline-flex;
+            align-items: center;
+            padding: 6px 11px;
+            border-radius: 20px;
+            background: #fff0d6;
+            color: #895900;
+            font-size: .75rem;
+            font-weight: 800;
+        }
+
+        .cost-payment-status.paid {
+            background: #ddf4e6;
+            color: #1f7547;
+        }
+
+        .cost-payment-status.failed {
+            background: #ffe1df;
+            color: #a3332c;
+        }
+
+        .cost-payment-details {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+            margin-top: 14px;
+        }
+
+        .cost-payment-detail {
+            padding: 11px;
+            border-radius: 9px;
+            background: #f0f3ed;
+        }
+
+        .cost-payment-detail span {
+            display: block;
+            color: #65747a;
+            font-size: .7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+        }
+
+        .cost-payment-detail strong {
+            color: #17252c;
+        }
+
+        .cost-sharing-notice {
+            margin-top: 18px;
+            padding: 14px;
+            border-radius: 11px;
+            background: #fff7e8;
+            border: 1px solid #f2dfb8;
+            color: #80551b;
+            font-size: .85rem;
+            line-height: 1.6;
+        }
+
+        .cost-sharing-message {
+            color: #65747a;
+            font-size: .9rem;
+            line-height: 1.6;
+            margin-top: 14px;
+        }
+
+        .cost-payment-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 9px;
+            margin-top: 14px;
+        }
+
+        .cost-payment-button {
+            border: 0;
+            border-radius: 9px;
+            padding: 10px 14px;
+            background: #b7f36b;
+            color: #101a20;
+            font: inherit;
+            font-size: .82rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .cost-payment-button.secondary {
+            background: #e9eeea;
+            color: #35464b;
+        }
+
+        .cost-payment-button:disabled {
+            opacity: .55;
+            cursor: wait;
+        }
+
+        .matches-back {
+            display: inline-block;
+            margin-top: 25px;
+            color: #159b75;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        /* Responsive layout */
+
+        /* Unexpected trip cost adjustment panel */
+
+.cost-adjustment-panel {
+    margin-top: 25px;
+    padding: 26px;
+    border-radius: 20px;
+    background: #ffffff;
+    color: #17252c;
+    border: 1px solid #e3ebe4;
+}
+
+.cost-adjustment-panel h3 {
+    margin: 10px 0;
+    color: #17252c;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 1.35rem;
+}
+
+.cost-adjustment-intro {
+    color: #65747a;
+    line-height: 1.7;
+    margin-bottom: 18px;
+}
+
+.adjustment-form {
+    display: grid;
+    gap: 16px;
+    margin-top: 20px;
+}
+
+.adjustment-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px;
+}
+
+.adjustment-field {
+    display: grid;
+    gap: 7px;
+}
+
+.adjustment-field label {
+    color: #35464b;
+    font-size: .85rem;
+    font-weight: 700;
+}
+
+.adjustment-field input,
+.adjustment-field select,
+.adjustment-field textarea {
+    width: 100%;
+    padding: 12px 13px;
+    border: 1px solid #dce5df;
+    border-radius: 10px;
+    background: #fbfcfa;
+    color: #17252c;
+    font: inherit;
+    font-size: .9rem;
+}
+
+.adjustment-field textarea {
+    min-height: 110px;
+    resize: vertical;
+}
+
+.adjustment-field input:focus,
+.adjustment-field select:focus,
+.adjustment-field textarea:focus {
+    outline: 2px solid #36c99b;
+    outline-offset: 2px;
+}
+
+.adjustment-submit-button {
+    justify-self: start;
+    padding: 13px 20px;
+    border: 0;
+    border-radius: 10px;
+    background: #17252c;
+    color: #ffffff;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.adjustment-submit-button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+.adjustment-message {
+    margin-top: 14px;
+    color: #65747a;
+    font-size: .9rem;
+    line-height: 1.6;
+}
+
+.adjustment-message.error {
+    color: #b42318;
+}
+
+.adjustment-message.success {
+    color: #168052;
+}
+
+.adjustment-notice {
+    margin-top: 18px;
+    padding: 14px;
+    border-radius: 11px;
+    background: #fff7e8;
+    border: 1px solid #f2dfb8;
+    color: #80551b;
+    font-size: .85rem;
+    line-height: 1.6;
+}
+
+.adjustment-history {
+    margin-top: 28px;
+    padding-top: 22px;
+    border-top: 1px solid #e3ebe4;
+}
+
+.adjustment-history h4 {
+    color: #17252c;
+    margin-bottom: 14px;
+}
+
+.adjustment-history-list {
+    display: grid;
+    gap: 12px;
+}
+
+.adjustment-history-card {
+    padding: 17px;
+    border: 1px solid #e3ebe4;
+    border-radius: 12px;
+    background: #fbfcfa;
+}
+
+.adjustment-history-card h5 {
+    margin: 0 0 8px;
+    color: #17252c;
+    font-size: .95rem;
+}
+
+.adjustment-history-card p {
+    margin: 5px 0;
+    color: #65747a;
+    font-size: .85rem;
+    line-height: 1.6;
+}
+
+.adjustment-history-status {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 5px 10px;
+    border-radius: 20px;
+    background: #fff0d6;
+    color: #895900;
+    font-size: .75rem;
+    font-weight: 800;
+}
+
+.adjustment-history-status.paid {
+    background: #ddf4e6;
+    color: #1f7547;
+}
+
+.adjustment-history-status.failed {
+    background: #ffe1df;
+    color: #a3332c;
+}
+
+        @media (max-width: 700px) {
+        .cost-adjustment-panel {
+    padding: 19px;
+}
+
+.adjustment-form-grid {
+    grid-template-columns: 1fr;
+}
+
+.adjustment-submit-button {
+    width: 100%;
+}
+            .matches-main {
+                margin-top: 35px;
+            }
+
+            .matching-panel,
+            .group-panel,
+            .cost-sharing-panel {
+                padding: 19px;
+            }
+
+            .journey-map-panel {
+                padding: 16px;
+            }
+
+            #journey-map {
+                height: 320px;
+            }
+
+            .match-details,
+            .group-details,
+            .cost-payment-details {
+                grid-template-columns: 1fr;
+            }
+
+            .cost-sharing-summary {
+                grid-template-columns: 1fr;
+            }
+
+            .matching-button {
+                width: 100%;
+            }
+
+            .journey-map-legend {
+                gap: 12px;
+                padding: 13px;
+            }
+
+            .map-legend-item {
+                font-size: 0.78rem;
+            }
+        }
+    </style>
+</head>
+
+<body class="journey-page">
+
+    <!-- HEADER -->
+    <header class="site-header journey-header">
+        <nav class="navbar" aria-label="Main navigation">
+
+            <a class="brand journey-brand" href="/">
+                <span class="brand-icon">S</span>
+                <span>smart<span class="brand-highlight">ride.</span></span>
+            </a>
+
+            <div class="nav-links">
+                <a href="{{ url_for('find_ride') }}">Find a ride</a>
+                <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
+            </div>
+
+            <a
+                class="nav-button journey-home-button"
+                href="{{ url_for('dashboard') }}">
+                Dashboard ↗
+            </a>
+
+        </nav>
+    </header>
+
+
+    <!-- MAIN -->
+    <main class="matches-main">
+
+        <!-- PAGE HEADING -->
+        <section class="matches-heading">
+
+            <span class="eyebrow">SMART RIDE OPTIMISATION</span>
+
+            <h1>
+                Passenger <span>matches.</span>
+            </h1>
+
+            <p>
+                Review potential passengers and discover the recommended
+                group for your saved ride offer.
+            </p>
+
+            <p>Ride offer #{{ offer_id }}</p>
+
+        </section>
+
+
+        <!-- JOURNEY MAP -->
+        <section class="journey-map-panel">
+
+            <div class="journey-map-heading">
+
+                <span class="eyebrow">YOUR JOURNEY</span>
+
+                <h2>Journey map</h2>
+
+                <p>
+                    View your driving route, potential passenger
+                    pickup and drop-off locations, and the
+                    recommended group journey.
+                </p>
+
+            </div>
+
+            <div
+                id="journey-map"
+                role="region"
+                aria-label="Map showing the driver journey, passenger locations and optimised group route">
+            </div>
+
+            <p
+                class="journey-route-summary"
+                id="journey-route-summary"
+                role="status"
+                aria-live="polite">
+                Your driver route information will appear here after matching.
+            </p>
+
+            <!-- MAP LEGEND -->
+            <div
+                class="journey-map-legend"
+                aria-label="Journey map legend">
+
+                <div class="map-legend-item">
+                    <span class="map-legend-line driver"></span>
+                    <span>Driver road route</span>
+                </div>
+
+                <div class="map-legend-item">
+                    <span class="map-legend-line group"></span>
+                    <span>Optimised group road route</span>
+                </div>
+
+                <div class="map-legend-item">
+                    <span class="map-legend-line driver-fallback"></span>
+                    <span>Approximate driver route</span>
+                </div>
+
+                <div class="map-legend-item">
+                    <span class="map-legend-line group-fallback"></span>
+                    <span>Approximate group route</span>
+                </div>
+
+                <div class="map-legend-item">
+                    <span class="map-legend-marker start">S</span>
+                    <span>Driver starting point</span>
+                </div>
+
+                <div class="map-legend-item">
+                    <span class="map-legend-marker end">E</span>
+                    <span>Driver destination</span>
+                </div>
+
+                <div class="map-legend-item">
+                    <span class="map-legend-marker pickup">P</span>
+                    <span>Passenger pickup</span>
+                </div>
+
+                <div class="map-legend-item">
+                    <span class="map-legend-marker dropoff">D</span>
+                    <span>Passenger drop-off</span>
+                </div>
+
+                <div class="map-legend-item">
+                    <span class="map-legend-marker numbered">1</span>
+                    <span>Numbered optimiser stop</span>
+                </div>
+
+                <p class="map-legend-note">
+                    Solid lines represent OSRM road routes.
+                    Dashed lines are approximate straight-line fallbacks
+                    and do not represent verified roads.
+                    Numbered stops follow the backend optimiser's sequence.
+                </p>
+
+            </div>
+
+        </section>
+
+
+        <!-- MATCHING DASHBOARD -->
+        <section
+            class="matching-panel"
+            id="matching-dashboard"
+            data-matches-url="{{ url_for('get_ride_offer_matches', offer_id=offer_id) }}">
+
+            <div class="matching-heading">
+
+                <span class="eyebrow">SMART MATCHING ENGINE</span>
+
+                <h2>Find potential passengers</h2>
+
+                <p>
+                    Check compatible student requests, verify road detours
+                    and optimise your passenger group.
+                </p>
+
+            </div>
+
+            <button
+                type="button"
+                class="matching-button"
+                id="find-matches-button">
+                Find Potential Passengers →
+            </button>
+
+            <p
+                class="matching-status"
+                id="matching-status"
+                role="status"
+                aria-live="polite">
+            </p>
+
+            <!-- INDIVIDUAL MATCHES -->
+            <div
+                class="match-list"
+                id="match-list"
+                aria-live="polite">
+            </div>
+
+
+            <!-- OPTIMISED PASSENGER GROUP -->
+            <section
+                class="group-panel"
+                id="optimised-group-panel"
+                hidden>
+
+                <span class="eyebrow">SMART GROUP OPTIMISATION</span>
+
+                <h3>Your recommended passenger group</h3>
+
+                <p
+                    class="group-description"
+                    id="group-description">
+                </p>
+
+                <div
+                    class="group-details"
+                    id="group-details">
+                </div>
+
+                <!-- SELECTED PASSENGERS -->
+                <div>
+
+                    <h4>Passengers selected for this group</h4>
+
+                    <div id="group-passenger-list"></div>
+
+                </div>
+
+                <!-- GROUP STATUS -->
+                <p
+                    class="group-message"
+                    id="group-message"
+                    role="status"
+                    aria-live="polite">
+                </p>
+
+                <!-- OPTIMISED STOP SEQUENCE -->
+                <div>
+
+                    <h4>Optimised journey stop sequence</h4>
+
+                    <ol
+                        class="group-stops"
+                        id="group-stop-list">
+                    </ol>
+
+                </div>
+
+            </section>
+
+
+            <!-- COST SHARING AND DEMO PAYMENTS -->
+            <section
+                class="cost-sharing-panel"
+                id="cost-sharing-panel"
+                hidden
+                aria-labelledby="cost-sharing-heading">
+
+                <span class="eyebrow">TRANSPARENT COST SHARING</span>
+
+                <h3 id="cost-sharing-heading">
+                    Journey cost breakdown
+                </h3>
+
+                <p class="cost-sharing-intro">
+                    Review the estimated journey cost, individual passenger
+                    contributions and the SmartRide service fee for the
+                    selected passenger group.
+                </p>
+
+                <!-- GROUP COST SUMMARY POPULATED BY JAVASCRIPT -->
+                <div
+                    class="cost-sharing-summary"
+                    id="cost-sharing-summary">
+                </div>
+
+                <!-- INDIVIDUAL PAYMENT RECORDS POPULATED BY JAVASCRIPT -->
+                <div
+                    class="cost-sharing-list"
+                    id="cost-sharing-list"
+                    aria-live="polite">
+                </div>
+
+                <p
+                    class="cost-sharing-message"
+                    id="cost-sharing-message"
+                    role="status"
+                    aria-live="polite">
+                </p>
+
+                <div class="cost-sharing-notice">
+                    <strong>Demo payment information</strong><br>
+                    All contributions and service fees are estimates for
+                    the SmartRide academic prototype. Payment statuses
+                    are simulated. No real money is collected, and no
+                    payment card information is required.
+                </div>
+
+            </section>
+
+            <!-- UNEXPECTED TRIP COST ADJUSTMENTS -->
+            <section
+                class="cost-adjustment-panel"
+                id="cost-adjustment-panel"
+                data-adjustments-url="{{ url_for('ride_offer_cost_adjustments', offer_id=offer_id) }}"
+                aria-labelledby="cost-adjustment-heading">
+
+                <span class="eyebrow">UNEXPECTED TRIP COSTS</span>
+
+                <h3 id="cost-adjustment-heading">
+                    Report an additional journey cost
+                </h3>
+
+                <p class="cost-adjustment-intro">
+                    Report an unforeseen additional trip expense, such as
+                    unexpected traffic, an accident-related delay, a road
+                    closure or a vehicle issue. SmartRide calculates how
+                    the additional cost is shared across the driver and
+                    selected passenger seats.
+                </p>
+
+                <form
+                    class="adjustment-form"
+                    id="cost-adjustment-form">
+
+                    <div class="adjustment-form-grid">
+
+                        <div class="adjustment-field">
+
+                            <label for="adjustment-incident-type">
+                                Incident type
+                            </label>
+
+                            <select
+                                id="adjustment-incident-type"
+                                name="incident_type"
+                                required>
+
+                                <option value="">
+                                    Select an incident
+                                </option>
+
+                                <option value="traffic">
+                                    Unexpected traffic
+                                </option>
+
+                                <option value="accident">
+                                    Accident-related delay
+                                </option>
+
+                                <option value="road_closure">
+                                    Road closure
+                                </option>
+
+                                <option value="vehicle_issue">
+                                    Vehicle issue
+                                </option>
+
+                                <option value="other">
+                                    Other unforeseen expense
+                                </option>
+
+                            </select>
+
+                        </div>
+
+
+                        <div class="adjustment-field">
+
+                            <label for="adjustment-additional-cost">
+                                Additional trip cost (£)
+                            </label>
+
+                            <input
+                                type="number"
+                                id="adjustment-additional-cost"
+                                name="additional_total_cost"
+                                min="0.01"
+                                max="99999999.99"
+                                step="0.01"
+                                placeholder="e.g. 10.00"
+                                required>
+
+                        </div>
+
+                    </div>
+
+
+                    <div class="adjustment-field">
+
+                        <label for="adjustment-description">
+                            Explain what happened
+                        </label>
+
+                        <textarea
+                            id="adjustment-description"
+                            name="description"
+                            maxlength="500"
+                            placeholder="Describe the unexpected expense and why it affected the journey..."
+                            required></textarea>
+
+                    </div>
+
+
+                    <button
+                        type="submit"
+                        class="adjustment-submit-button"
+                        id="submit-cost-adjustment-button"
+                        disabled>
+
+                        Report Additional Cost →
+
+                    </button>
+
+                </form>
+
+
+                <p
+                    class="adjustment-message"
+                    id="cost-adjustment-message"
+                    role="status"
+                    aria-live="polite">
+
+                    Find passengers and prepare cost-sharing records before
+                    reporting an adjustment.
+
+                </p>
+
+
+                <div class="adjustment-notice">
+
+                    <strong>How the adjustment is calculated</strong><br>
+
+                    The additional cost is divided across the driver's
+                    seat and selected passenger seats. A 5% service fee
+                    is deducted from each passenger's contribution.
+                    The driver's share is accounted for separately.
+                    All adjustment payments are simulated. No real money
+                    is collected.
+
+                </div>
+
+
+                <!-- ADJUSTMENT HISTORY -->
+                <div class="adjustment-history">
+
+                    <h4>Previous cost adjustments</h4>
+
+                    <div
+                        class="adjustment-history-list"
+                        id="cost-adjustment-history"
+                        aria-live="polite">
+
+                        <p class="adjustment-message">
+                            Loading adjustment history...
+                        </p>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <p class="group-message">
+                Matching results are algorithmic recommendations.
+                They do not confirm passenger bookings.
+            </p>
+
+        </section>
+
+
+        <a
+            class="matches-back"
+            href="{{ url_for('dashboard') }}">
+            ← Back to my dashboard
+        </a>
+
+    </main>
+
+</body>
+</html>

@@ -2,6 +2,8 @@
 from db import (
     get_ride_offer_for_matching,
     get_open_ride_requests_for_matching,
+    get_user_ride_request_for_matching,
+    get_open_ride_offers_for_matching,
 )
 
 from services.matching import evaluate_ride_offer
@@ -11,6 +13,7 @@ from services.route_verification import (
     RouteVerificationError,
     verify_passenger_detour,
 )
+from typing import Any
 
 
 MAX_GROUP_CANDIDATES = 10
@@ -255,3 +258,171 @@ def find_matching_results_for_offer(
                 "Please try again."
             ),
         }
+
+
+def find_matching_offers_for_request(
+    ride_request_id: int,
+    passenger_id: int,
+    *,
+    verify_road_routes: bool = True,
+) -> dict[str, Any]:
+    """
+    Find compatible driver offers for one passenger's saved ride request.
+
+    Reuses:
+    - Existing approximate route, date, time and seat screening.
+    - Existing OSRM road-detour verification.
+
+    Returns ranked driver offers. These are recommendations only;
+    no booking is created by this function.
+    """
+    if (
+        isinstance(ride_request_id, bool)
+        or not isinstance(ride_request_id, int)
+        or ride_request_id <= 0
+    ):
+        raise ValueError("A valid ride request ID is required.")
+
+    if (
+        isinstance(passenger_id, bool)
+        or not isinstance(passenger_id, int)
+        or passenger_id <= 0
+    ):
+        raise ValueError("A valid passenger ID is required.")
+
+    # Retrieve only this passenger's own open ride request.
+    ride_request = get_user_ride_request_for_matching(
+        ride_request_id=ride_request_id,
+        passenger_id=passenger_id,
+    )
+
+    if ride_request is None:
+        raise ValueError(
+            "Open ride request not found for this passenger."
+        )
+
+    # Retrieve eligible driver offers for the same travel date.
+    offers = get_open_ride_offers_for_matching(
+        travel_date=ride_request["travel_date"],
+        exclude_driver_id=passenger_id,
+    )
+
+    matches = []
+
+    for offer in offers:
+
+        # Apply the existing matching algorithm to this driver offer
+        # and the passenger's single saved request.
+        potential_matches = evaluate_ride_offer(
+            offer,
+            [ride_request],
+        )
+
+        if not potential_matches:
+            continue
+
+        match = potential_matches[0]
+
+        # Reuse the existing road-verification helper.
+        if verify_road_routes:
+            verification_matches = [match]
+
+            verification_result = _verify_individual_matches(
+                offer,
+                verification_matches,
+            )
+
+            # Support either an in-place helper or one returning a list.
+            if (
+                isinstance(verification_result, list)
+                and verification_result
+            ):
+                match = verification_result[0]
+            else:
+                match = verification_matches[0]
+
+        else:
+            match.update({
+                "road_route_verified": False,
+                "road_route_status": "not_checked",
+                "requires_road_route_verification": True,
+                "explanation": (
+                    "The offer passed approximate matching. "
+                    "Road-route verification has not been performed."
+                ),
+            })
+
+        # Attach the driver's saved offer and profile information.
+        match.update({
+            "offer_id": offer["id"],
+            "driver_id": offer["driver_id"],
+            "driver_name": offer.get("driver_name"),
+            "driver_university": offer.get("driver_university"),
+
+            "offer_origin_address": offer["origin_address"],
+            "offer_destination_address": offer["destination_address"],
+
+            "offer_departure_time": offer["departure_time"],
+            "offer_travel_date": offer["travel_date"],
+
+            "available_seats": offer["available_seats"],
+            "reserved_seats": offer["reserved_seats"],
+            "remaining_seats": offer["remaining_seats"],
+
+            "estimated_total_cost": offer.get("estimated_total_cost"),
+            "currency": offer.get("currency") or "GBP",
+        })
+
+        matches.append(match)
+
+    # Rank road-verified accepted offers first, followed by offers
+    # awaiting verification, then rejected routes.
+    route_priority = {
+        "accepted": 0,
+        "not_checked": 1,
+        "unavailable": 2,
+        "rejected": 3,
+    }
+
+    matches.sort(
+        key=lambda item: (
+            route_priority.get(
+                item.get("road_route_status"),
+                4,
+            ),
+            item["screening_score"],
+            item["departure_difference_minutes"],
+            item["offer_id"],
+        )
+    )
+
+    return {
+        "ride_request_id": ride_request_id,
+        "match_count": len(matches),
+        "matches": matches,
+
+        "verified_match_count": sum(
+            match.get("road_route_status") == "accepted"
+            for match in matches
+        ),
+
+        "rejected_match_count": sum(
+            match.get("road_route_status") == "rejected"
+            for match in matches
+        ),
+
+        "pending_verification_count": sum(
+            match.get("road_route_status") in {
+                "unavailable",
+                "not_checked",
+            }
+            for match in matches
+        ),
+
+        "message": (
+            "Compatible driver offers have been screened and "
+            "road-route verification has been processed."
+            if matches
+            else "No compatible driver offers were found."
+        ),
+    }
