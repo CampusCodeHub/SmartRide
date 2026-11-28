@@ -8,18 +8,33 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def _get_allowed_origins():
-    """Return the explicitly allowed frontend origins."""
+def _get_allowed_origins(flask_request=None):
+    """Return explicitly allowed origins plus trusted Vercel deployment origins."""
     configured = os.getenv(
         "CLERK_AUTHORIZED_PARTIES",
         "http://127.0.0.1:5000,http://localhost:5000",
     )
 
-    return [
+    origins = [
         origin.strip().rstrip("/")
         for origin in configured.split(",")
         if origin.strip()
     ]
+
+    # Allow dynamically generated preview domains belonging to SmartRide.
+    if flask_request:
+        host = flask_request.host.split(":")[0].lower()
+
+        if (
+            host.startswith("smart-ride-")
+            and host.endswith(".vercel.app")
+        ):
+            vercel_origin = f"https://{host}"
+
+            if vercel_origin not in origins:
+                origins.append(vercel_origin)
+
+    return origins
 
 
 def authenticate_clerk_request(flask_request):
@@ -31,7 +46,7 @@ def authenticate_clerk_request(flask_request):
 
     options = AuthenticateRequestOptions(
         secret_key=secret_key,
-        authorized_parties=_get_allowed_origins(),
+        authorized_parties=_get_allowed_origins(flask_request),
     )
 
     with Clerk(bearer_auth=secret_key) as clerk:
