@@ -8,33 +8,42 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def _get_allowed_origins(flask_request=None):
-    """Return explicitly allowed origins plus trusted Vercel deployment origins."""
+def _get_allowed_origins():
+    """Build trusted Clerk authorized parties from configuration and Vercel."""
     configured = os.getenv(
         "CLERK_AUTHORIZED_PARTIES",
         "http://127.0.0.1:5000,http://localhost:5000",
     )
 
-    origins = [
+    origins = {
         origin.strip().rstrip("/")
         for origin in configured.split(",")
         if origin.strip()
-    ]
+    }
 
-    # Allow dynamically generated preview domains belonging to SmartRide.
-    if flask_request:
-        host = flask_request.host.split(":")[0].lower()
+    # Vercel supplies these trusted deployment hostnames at runtime.
+    vercel_variables = (
+        "VERCEL_URL",
+        "VERCEL_BRANCH_URL",
+        "VERCEL_PROJECT_PRODUCTION_URL",
+    )
 
-        if (
-            host.startswith("smart-ride-")
-            and host.endswith(".vercel.app")
-        ):
-            vercel_origin = f"https://{host}"
+    for variable in vercel_variables:
+        hostname = os.getenv(variable, "").strip()
 
-            if vercel_origin not in origins:
-                origins.append(vercel_origin)
+        if not hostname:
+            continue
 
-    return origins
+        if hostname.startswith("https://"):
+            origin = hostname.rstrip("/")
+        elif hostname.startswith("http://"):
+            origin = hostname.rstrip("/")
+        else:
+            origin = f"https://{hostname.rstrip('/')}"
+
+        origins.add(origin)
+
+    return sorted(origins)
 
 
 def authenticate_clerk_request(flask_request):
@@ -46,7 +55,7 @@ def authenticate_clerk_request(flask_request):
 
     options = AuthenticateRequestOptions(
         secret_key=secret_key,
-        authorized_parties=_get_allowed_origins(flask_request),
+        authorized_parties=_get_allowed_origins(),
     )
 
     with Clerk(bearer_auth=secret_key) as clerk:
