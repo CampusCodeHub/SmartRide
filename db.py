@@ -150,8 +150,10 @@ def create_ride_request(
     departure_time,
     passenger_count,
     max_detour_minutes,
+    women_only=False,
+    accessibility_required=False,
 ):
-    """Save a geographically complete ride request and return its ID."""
+    """Save a passenger request with optional matching preferences."""
     coordinates = {
         "origin_latitude": (origin_latitude, -90, 90),
         "origin_longitude": (origin_longitude, -180, 180),
@@ -174,9 +176,11 @@ def create_ride_request(
             departure_time,
             passenger_count,
             max_detour_minutes,
+            women_only,
+            accessibility_required,
             status
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open')
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open')
     """
 
     connection = get_db_connection()
@@ -197,6 +201,8 @@ def create_ride_request(
                     departure_time,
                     passenger_count,
                     max_detour_minutes,
+                    int(bool(women_only)),
+                    int(bool(accessibility_required)),
                 ),
             )
 
@@ -227,8 +233,10 @@ def create_ride_offer(
     max_detour_minutes,
     estimated_total_cost=None,
     currency="GBP",
+    women_only=False,
+    accessibility_supported=False,
 ):
-    """Save a driver's ride offer, including its estimated trip cost."""
+    """Save a driver's ride offer with optional inclusion preferences."""
 
     if (
         isinstance(driver_id, bool)
@@ -314,9 +322,11 @@ def create_ride_offer(
             max_detour_minutes,
             estimated_total_cost,
             currency,
+            women_only,
+            accessibility_supported,
             status
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open')
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open')
     """
 
     connection = get_db_connection()
@@ -339,6 +349,8 @@ def create_ride_offer(
                     max_detour_minutes,
                     estimated_total_cost,
                     currency,
+                    int(bool(women_only)),
+                    int(bool(accessibility_supported)),
                 ),
             )
 
@@ -509,6 +521,8 @@ def get_ride_offer_for_matching(offer_id, driver_id):
             max_detour_minutes,
             estimated_total_cost,
             currency,
+            women_only,
+            accessibility_supported,
             status
         FROM ride_offers
         WHERE id = %s
@@ -554,12 +568,24 @@ def get_open_ride_requests_for_matching(
             r.departure_time,
             r.passenger_count,
             r.max_detour_minutes,
-            r.status
+            r.women_only,
+            r.accessibility_required,
+            r.status,
+            COALESCE(review_summary.average_rating, 0) AS passenger_average_rating,
+            COALESCE(review_summary.review_count, 0) AS passenger_review_count,
+            u.display_name AS passenger_name
 
         FROM ride_requests r
 
         INNER JOIN users u
             ON u.id = r.passenger_id
+
+        LEFT JOIN (
+            SELECT reviewee_user_id, AVG(rating) AS average_rating,
+                   COUNT(*) AS review_count
+            FROM ride_reviews
+            GROUP BY reviewee_user_id
+        ) review_summary ON review_summary.reviewee_user_id = r.passenger_id
 
         WHERE r.travel_date = %s
           AND r.status = 'open'
@@ -614,6 +640,8 @@ def get_user_ride_requests(passenger_id):
             departure_time,
             passenger_count,
             max_detour_minutes,
+            women_only,
+            accessibility_required,
             status
         FROM ride_requests
         WHERE passenger_id = %s
@@ -652,6 +680,8 @@ def get_user_ride_offers(driver_id):
             max_detour_minutes,
             estimated_total_cost,
             currency,
+            women_only,
+            accessibility_supported,
             status
         FROM ride_offers
         WHERE driver_id = %s
@@ -2185,6 +2215,8 @@ def create_ride_booking(ride_request_id, ride_offer_id, passenger_id):
                     r.passenger_count,
                     r.travel_date,
                     r.status,
+                    r.women_only,
+                    r.accessibility_required,
                     p.account_status AS passenger_account_status,
                     p.verification_status AS passenger_verification_status
 
@@ -2235,6 +2267,8 @@ def create_ride_booking(ride_request_id, ride_offer_id, passenger_id):
                     o.available_seats,
                     o.reserved_seats,
                     o.status,
+                    o.women_only,
+                    o.accessibility_supported,
 
                     d.account_status AS driver_account_status,
                     d.verification_status AS driver_student_verification_status,
@@ -2281,6 +2315,28 @@ def create_ride_booking(ride_request_id, ride_offer_id, passenger_id):
                 raise ValueError(
                     "This driver ride offer is no longer open."
                 )
+
+            cursor.execute(
+                """
+                SELECT id
+                FROM ride_bookings
+                WHERE ride_offer_id = %s
+                  AND status IN ('in_progress', 'completed')
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (ride_offer_id,),
+            )
+            if cursor.fetchone() is not None:
+                raise ValueError(
+                    "This journey has already started or finished and is no longer accepting bookings."
+                )
+
+            if bool(ride_request.get("women_only")) != bool(ride_offer.get("women_only")):
+                raise ValueError("This ride does not meet the women-only preference.")
+
+            if ride_request.get("accessibility_required") and not ride_offer.get("accessibility_supported"):
+                raise ValueError("This driver offer does not support the requested accessibility needs.")
 
             if ride_offer["travel_date"] != ride_request["travel_date"]:
                 raise ValueError(
@@ -2657,6 +2713,22 @@ def accept_ride_booking(booking_id, driver_id):
                     "This driver ride offer is no longer open."
                 )
 
+            cursor.execute(
+                """
+                SELECT id
+                FROM ride_bookings
+                WHERE ride_offer_id = %s
+                  AND status IN ('in_progress', 'completed')
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (ride_offer_id,),
+            )
+            if cursor.fetchone() is not None:
+                raise ValueError(
+                    "This journey has already started or finished and cannot accept more bookings."
+                )
+
             passenger_count = int(booking["passenger_count"])
 
             if passenger_count != int(ride_request["passenger_count"]):
@@ -2903,6 +2975,8 @@ def get_user_ride_request_for_matching(ride_request_id, passenger_id):
                     departure_time,
                     passenger_count,
                     max_detour_minutes,
+                    women_only,
+                    accessibility_required,
                     status
                 FROM ride_requests
                 WHERE id = %s
@@ -2950,6 +3024,15 @@ def get_open_ride_offers_for_matching(travel_date, exclude_driver_id):
                     o.max_detour_minutes,
                     o.estimated_total_cost,
                     o.currency,
+                    o.women_only,
+                    o.accessibility_supported,
+                    CASE
+                        WHEN dp.updated_at >= CURRENT_TIMESTAMP - INTERVAL 10 MINUTE
+                        THEN COALESCE(dp.is_available, 0)
+                        ELSE 0
+                    END AS driver_is_available,
+                    COALESCE(review_summary.average_rating, 0) AS driver_average_rating,
+                    COALESCE(review_summary.review_count, 0) AS driver_review_count,
                     o.status,
 
                     u.display_name AS driver_name,
@@ -2960,6 +3043,16 @@ def get_open_ride_offers_for_matching(travel_date, exclude_driver_id):
                 JOIN users u
                     ON u.id = o.driver_id
 
+                LEFT JOIN driver_presence dp
+                    ON dp.user_id = o.driver_id
+
+                LEFT JOIN (
+                    SELECT reviewee_user_id, AVG(rating) AS average_rating,
+                           COUNT(*) AS review_count
+                    FROM ride_reviews
+                    GROUP BY reviewee_user_id
+                ) review_summary ON review_summary.reviewee_user_id = o.driver_id
+
                 WHERE o.travel_date = %s
                   AND o.driver_id <> %s
                   AND o.status = 'open'
@@ -2968,12 +3061,1393 @@ def get_open_ride_offers_for_matching(travel_date, exclude_driver_id):
                   AND u.verification_status = 'demo_verified'
                   AND u.driver_verification_status = 'demo_verified'
 
-                ORDER BY o.departure_time ASC, o.id ASC
+                ORDER BY CASE
+                             WHEN dp.updated_at >= CURRENT_TIMESTAMP - INTERVAL 10 MINUTE
+                             THEN COALESCE(dp.is_available, 0)
+                             ELSE 0
+                         END DESC,
+                         o.departure_time ASC, o.id ASC
                 """,
                 (travel_date, exclude_driver_id),
             )
 
             return cursor.fetchall()
 
+    finally:
+        connection.close()
+
+
+# ==========================================================
+# RIDE CANCELLATION AND AUDIT HISTORY
+# ==========================================================
+
+def _validate_cancellation_reason(reason):
+    """Validate and normalise a cancellation reason."""
+    if not isinstance(reason, str):
+        raise ValueError("A cancellation reason is required.")
+
+    reason = reason.strip()
+
+    if not reason:
+        raise ValueError("Please provide a cancellation reason.")
+
+    if len(reason) > 500:
+        raise ValueError("Cancellation reasons must be 500 characters or fewer.")
+
+    return reason
+
+
+def _insert_ride_cancellation_event(
+    cursor,
+    event_type,
+    actor_user_id,
+    actor_role,
+    reason,
+    booking_id=None,
+    ride_request_id=None,
+    ride_offer_id=None,
+):
+    """Insert one immutable cancellation audit event."""
+    cursor.execute(
+        """
+        INSERT INTO ride_cancellation_events (
+            event_type,
+            booking_id,
+            ride_request_id,
+            ride_offer_id,
+            actor_user_id,
+            actor_role,
+            reason
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            event_type,
+            booking_id,
+            ride_request_id,
+            ride_offer_id,
+            actor_user_id,
+            actor_role,
+            reason,
+        ),
+    )
+
+
+def _release_confirmed_booking_seats(
+    cursor,
+    ride_offer_id,
+    passenger_count,
+):
+    """Release seats held by one confirmed booking."""
+    cursor.execute(
+        """
+        UPDATE ride_offers
+        SET reserved_seats = reserved_seats - %s
+        WHERE id = %s
+          AND status = 'open'
+          AND reserved_seats >= %s
+        """,
+        (
+            passenger_count,
+            ride_offer_id,
+            passenger_count,
+        ),
+    )
+
+    if cursor.rowcount != 1:
+        raise ValueError(
+            "The reserved seat count could not be safely updated. "
+            "Please refresh and try again."
+        )
+
+
+def cancel_ride_booking(booking_id, passenger_id, reason):
+    """
+    Allow a passenger to cancel their own pending or confirmed booking.
+
+    Pending bookings release no seats.
+    Confirmed bookings release their reserved seats.
+    The passenger's request is reopened for matching.
+    """
+
+    _validate_booking_id(booking_id, "booking ID")
+    _validate_booking_id(passenger_id, "passenger ID")
+    reason = _validate_cancellation_reason(reason)
+
+    connection = get_db_connection()
+
+    try:
+        with connection.cursor() as cursor:
+
+            # Read immutable relationship IDs.
+            cursor.execute(
+                """
+                SELECT ride_request_id, ride_offer_id
+                FROM ride_bookings
+                WHERE id = %s
+                LIMIT 1
+                """,
+                (booking_id,),
+            )
+
+            reference = cursor.fetchone()
+
+            if reference is None:
+                raise ValueError("Booking not found.")
+
+            request_id = reference["ride_request_id"]
+            offer_id = reference["ride_offer_id"]
+
+            # Lock order: request -> offer -> booking.
+            cursor.execute(
+                """
+                SELECT id, passenger_id, status
+                FROM ride_requests
+                WHERE id = %s
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (request_id,),
+            )
+
+            ride_request = cursor.fetchone()
+
+            if ride_request is None:
+                raise ValueError("Ride request not found.")
+
+            if ride_request["passenger_id"] != passenger_id:
+                raise ValueError(
+                    "You are not authorised to cancel this booking."
+                )
+
+            cursor.execute(
+                """
+                SELECT id, status, driver_id
+                FROM ride_offers
+                WHERE id = %s
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (offer_id,),
+            )
+
+            offer = cursor.fetchone()
+
+            if offer is None:
+                raise ValueError("Driver ride offer not found.")
+
+            if offer["status"] != "open":
+                raise ValueError(
+                    "This ride offer is no longer active."
+                )
+
+            cursor.execute(
+                """
+                SELECT
+                    id,
+                    ride_request_id,
+                    ride_offer_id,
+                    passenger_count,
+                    status
+                FROM ride_bookings
+                WHERE id = %s
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (booking_id,),
+            )
+
+            booking = cursor.fetchone()
+
+            if booking is None:
+                raise ValueError("Booking not found.")
+
+            if booking["status"] not in ("pending", "confirmed"):
+                raise ValueError(
+                    "This booking can no longer be cancelled."
+                )
+
+            expected_request_status = (
+                "booking_pending"
+                if booking["status"] == "pending"
+                else "booked"
+            )
+
+            if ride_request["status"] != expected_request_status:
+                raise ValueError(
+                    "The ride request and booking statuses are inconsistent."
+                )
+
+            if booking["status"] == "confirmed":
+                _release_confirmed_booking_seats(
+                    cursor,
+                    offer_id,
+                    int(booking["passenger_count"]),
+                )
+
+            cursor.execute(
+                """
+                UPDATE ride_bookings
+                SET
+                    status = 'cancelled',
+                    responded_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                  AND status = %s
+                """,
+                (booking_id, booking["status"]),
+            )
+
+            if cursor.rowcount != 1:
+                raise ValueError("Unable to cancel this booking.")
+
+            cursor.execute(
+                """
+                UPDATE ride_requests
+                SET status = 'open'
+                WHERE id = %s
+                  AND status = %s
+                """,
+                (request_id, expected_request_status),
+            )
+
+            if cursor.rowcount != 1:
+                raise ValueError(
+                    "Unable to reopen your ride request."
+                )
+
+            _insert_ride_cancellation_event(
+                cursor=cursor,
+                event_type="passenger_cancelled_booking",
+                booking_id=booking_id,
+                ride_request_id=request_id,
+                ride_offer_id=offer_id,
+                actor_user_id=passenger_id,
+                actor_role="passenger",
+                reason=reason,
+            )
+            # The offer row is already locked and includes driver_id.
+            # Reuse it instead of issuing a second, redundant SELECT.
+            cursor.execute(
+                """INSERT INTO user_notifications
+                   (user_id, booking_id, notification_type, title, message)
+                   VALUES (%s, %s, 'booking_cancelled', 'Booking cancelled',
+                           'A passenger cancelled their booking on your ride.')""",
+                (offer["driver_id"], booking_id),
+            )
+
+        connection.commit()
+
+        return {
+            "booking_id": booking_id,
+            "ride_request_id": request_id,
+            "ride_offer_id": offer_id,
+            "booking_status": "cancelled",
+            "request_status": "open",
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def cancel_ride_request(request_id, passenger_id, reason):
+    """
+    Withdraw a passenger's ride request.
+
+    Any pending or confirmed booking is cancelled first.
+    Confirmed seats are released.
+    Financial history is never deleted or modified.
+    """
+
+    _validate_booking_id(request_id, "ride request ID")
+    _validate_booking_id(passenger_id, "passenger ID")
+    reason = _validate_cancellation_reason(reason)
+
+    connection = get_db_connection()
+
+    try:
+        with connection.cursor() as cursor:
+
+            cursor.execute(
+                """
+                SELECT id, passenger_id, status
+                FROM ride_requests
+                WHERE id = %s
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (request_id,),
+            )
+
+            ride_request = cursor.fetchone()
+
+            if ride_request is None:
+                raise ValueError("Ride request not found.")
+
+            if ride_request["passenger_id"] != passenger_id:
+                raise ValueError(
+                    "You are not authorised to cancel this ride request."
+                )
+
+            request_status = ride_request["status"]
+
+            if request_status not in (
+                "open",
+                "booking_pending",
+                "booked",
+            ):
+                raise ValueError(
+                    "This ride request can no longer be cancelled."
+                )
+
+            # The request row is locked, so booking operations using
+            # the normal transaction flow cannot change this request.
+            cursor.execute(
+                """
+                SELECT
+                    id,
+                    ride_offer_id,
+                    passenger_count,
+                    status
+                FROM ride_bookings
+                WHERE ride_request_id = %s
+                  AND status IN ('pending', 'confirmed')
+                ORDER BY id ASC
+                LIMIT 2
+                """,
+                (request_id,),
+            )
+
+            active_bookings = cursor.fetchall()
+
+            if len(active_bookings) > 1:
+                raise ValueError(
+                    "Multiple active bookings were found. "
+                    "Please contact SmartRide support."
+                )
+
+            booking_id = None
+            offer_id = None
+
+            if active_bookings:
+                reference = active_bookings[0]
+
+                booking_id = reference["id"]
+                offer_id = reference["ride_offer_id"]
+
+                expected_request_status = (
+                    "booking_pending"
+                    if reference["status"] == "pending"
+                    else "booked"
+                )
+
+                if request_status != expected_request_status:
+                    raise ValueError(
+                        "The ride request and booking statuses are inconsistent."
+                    )
+
+                # Continue in the same lock order: request -> offer -> booking.
+                cursor.execute(
+                    """
+                    SELECT id, status
+                    FROM ride_offers
+                    WHERE id = %s
+                    LIMIT 1
+                    FOR UPDATE
+                    """,
+                    (offer_id,),
+                )
+
+                offer = cursor.fetchone()
+
+                if offer is None or offer["status"] != "open":
+                    raise ValueError(
+                        "The associated driver offer is no longer active."
+                    )
+
+                cursor.execute(
+                    """
+                    SELECT id, passenger_count, status
+                    FROM ride_bookings
+                    WHERE id = %s
+                    LIMIT 1
+                    FOR UPDATE
+                    """,
+                    (booking_id,),
+                )
+
+                booking = cursor.fetchone()
+
+                if booking is None or booking["status"] not in (
+                    "pending",
+                    "confirmed",
+                ):
+                    raise ValueError(
+                        "The active booking could not be retrieved."
+                    )
+
+                if booking["status"] != reference["status"]:
+                    raise ValueError(
+                        "The booking changed while cancellation was being processed."
+                    )
+
+                if booking["status"] == "confirmed":
+                    _release_confirmed_booking_seats(
+                        cursor,
+                        offer_id,
+                        int(booking["passenger_count"]),
+                    )
+
+                cursor.execute(
+                    """
+                    UPDATE ride_bookings
+                    SET
+                        status = 'cancelled',
+                        responded_at = CURRENT_TIMESTAMP
+                    WHERE id = %s
+                      AND status = %s
+                    """,
+                    (booking_id, booking["status"]),
+                )
+
+                if cursor.rowcount != 1:
+                    raise ValueError("Unable to cancel the active booking.")
+
+            elif request_status != "open":
+                raise ValueError(
+                    "The request has an inconsistent booking status."
+                )
+
+            cursor.execute(
+                """
+                UPDATE ride_requests
+                SET status = 'cancelled'
+                WHERE id = %s
+                  AND status = %s
+                """,
+                (request_id, request_status),
+            )
+
+            if cursor.rowcount != 1:
+                raise ValueError("Unable to cancel this ride request.")
+
+            _insert_ride_cancellation_event(
+                cursor=cursor,
+                event_type="passenger_cancelled_request",
+                booking_id=booking_id,
+                ride_request_id=request_id,
+                ride_offer_id=offer_id,
+                actor_user_id=passenger_id,
+                actor_role="passenger",
+                reason=reason,
+            )
+
+        connection.commit()
+
+        return {
+            "ride_request_id": request_id,
+            "ride_offer_id": offer_id,
+            "booking_id": booking_id,
+            "request_status": "cancelled",
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def cancel_ride_offer(offer_id, driver_id, reason):
+    """
+    Cancel a driver's offer and all pending or confirmed bookings.
+
+    All affected passenger requests are reopened.
+    All reservations are released.
+    The offer and financial history remain in the database.
+    """
+
+    _validate_booking_id(offer_id, "ride offer ID")
+    _validate_booking_id(driver_id, "driver ID")
+    reason = _validate_cancellation_reason(reason)
+
+    connection = get_db_connection()
+
+    try:
+        with connection.cursor() as cursor:
+
+            # Preliminary lookup. The IDs are rechecked after locks
+            # have been acquired to guard against concurrent bookings.
+            cursor.execute(
+                """
+                SELECT id, ride_request_id, status
+                FROM ride_bookings
+                WHERE ride_offer_id = %s
+                  AND status IN ('pending', 'confirmed', 'in_progress')
+                ORDER BY id ASC
+                """,
+                (offer_id,),
+            )
+
+            initial_bookings = cursor.fetchall()
+
+            initial_booking_ids = {
+                int(item["id"]) for item in initial_bookings
+            }
+
+            request_ids = sorted({
+                int(item["ride_request_id"])
+                for item in initial_bookings
+            })
+
+            # Lock affected requests in a consistent order first.
+            locked_requests = {}
+
+            if request_ids:
+                placeholders = ", ".join(
+                    ["%s"] * len(request_ids)
+                )
+
+                cursor.execute(
+                    f"""
+                    SELECT id, status
+                    FROM ride_requests
+                    WHERE id IN ({placeholders})
+                    ORDER BY id ASC
+                    FOR UPDATE
+                    """,
+                    tuple(request_ids),
+                )
+
+                locked_requests = {
+                    int(item["id"]): item
+                    for item in cursor.fetchall()
+                }
+
+                if set(locked_requests) != set(request_ids):
+                    raise ValueError(
+                        "An affected passenger request could not be locked."
+                    )
+
+            # Lock the offer after its affected requests.
+            cursor.execute(
+                """
+                SELECT id, driver_id, status
+                FROM ride_offers
+                WHERE id = %s
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (offer_id,),
+            )
+
+            offer = cursor.fetchone()
+
+            if offer is None:
+                raise ValueError("Ride offer not found.")
+
+            if offer["driver_id"] != driver_id:
+                raise ValueError(
+                    "You are not authorised to cancel this ride offer."
+                )
+
+            if offer["status"] != "open":
+                raise ValueError(
+                    "This ride offer is no longer active."
+                )
+
+            # Lock the active bookings after the offer.
+            cursor.execute(
+                """
+                SELECT
+                    id,
+                    ride_request_id,
+                    passenger_count,
+                    status
+                FROM ride_bookings
+                WHERE ride_offer_id = %s
+                  AND status IN ('pending', 'confirmed', 'in_progress')
+                ORDER BY id ASC
+                FOR UPDATE
+                """,
+                (offer_id,),
+            )
+
+            active_bookings = cursor.fetchall()
+
+            current_booking_ids = {
+                int(item["id"]) for item in active_bookings
+            }
+
+            # A booking may have been created while the preliminary
+            # lookup was running. Abort safely and let the user retry.
+            if current_booking_ids != initial_booking_ids:
+                raise ValueError(
+                    "A booking changed while this offer was being cancelled. "
+                    "Please refresh and try again."
+                )
+
+            # A trip that has already started cannot be cancelled by
+            # withdrawing its original ride offer.
+            if any(item["status"] == "in_progress" for item in active_bookings):
+                raise ValueError(
+                    "This offer has a trip in progress. Complete the trip before closing the offer."
+                )
+
+            # Check every linked request before changing anything.
+            for booking in active_bookings:
+                request_id = int(booking["ride_request_id"])
+                linked_request = locked_requests.get(request_id)
+
+                if linked_request is None:
+                    raise ValueError(
+                        "An affected passenger request was not locked."
+                    )
+
+                expected_status = (
+                    "booking_pending"
+                    if booking["status"] == "pending"
+                    else "booked"
+                )
+
+                if linked_request["status"] != expected_status:
+                    raise ValueError(
+                        "A passenger request has an inconsistent booking status."
+                    )
+
+            # Cancel each pending or confirmed booking.
+            for booking in active_bookings:
+                cursor.execute(
+                    """
+                    UPDATE ride_bookings
+                    SET
+                        status = 'cancelled',
+                        responded_at = CURRENT_TIMESTAMP
+                    WHERE id = %s
+                      AND status = %s
+                    """,
+                    (booking["id"], booking["status"]),
+                )
+
+                if cursor.rowcount != 1:
+                    raise ValueError(
+                        "Unable to cancel one of the affected bookings."
+                    )
+
+                cursor.execute(
+                    """
+                    UPDATE ride_requests
+                    SET status = 'open'
+                    WHERE id = %s
+                      AND status = %s
+                    """,
+                    (
+                        booking["ride_request_id"],
+                        locked_requests[
+                            int(booking["ride_request_id"])
+                        ]["status"],
+                    ),
+                )
+
+                if cursor.rowcount != 1:
+                    raise ValueError(
+                        "Unable to reopen an affected passenger request."
+                    )
+
+                _insert_ride_cancellation_event(
+                    cursor=cursor,
+                    event_type="driver_cancelled_booking",
+                    booking_id=booking["id"],
+                    ride_request_id=booking["ride_request_id"],
+                    ride_offer_id=offer_id,
+                    actor_user_id=driver_id,
+                    actor_role="driver",
+                    reason=reason,
+                )
+
+                cursor.execute(
+                    """
+                    INSERT INTO user_notifications
+                        (user_id, booking_id, notification_type, title, message)
+                    SELECT passenger_id, %s, 'booking_cancelled',
+                           'Driver cancelled the ride',
+                           'The driver has cancelled this ride offer. Your request is available again.'
+                    FROM ride_requests
+                    WHERE id = %s
+                    """,
+                    (booking["id"], booking["ride_request_id"]),
+                )
+
+            # Close the offer and release all its reserved seats.
+            cursor.execute(
+                """
+                UPDATE ride_offers
+                SET
+                    status = 'cancelled',
+                    reserved_seats = 0
+                WHERE id = %s
+                  AND driver_id = %s
+                  AND status = 'open'
+                """,
+                (offer_id, driver_id),
+            )
+
+            if cursor.rowcount != 1:
+                raise ValueError("Unable to cancel this ride offer.")
+
+            _insert_ride_cancellation_event(
+                cursor=cursor,
+                event_type="driver_cancelled_offer",
+                ride_offer_id=offer_id,
+                actor_user_id=driver_id,
+                actor_role="driver",
+                reason=reason,
+            )
+
+        connection.commit()
+
+        return {
+            "ride_offer_id": offer_id,
+            "offer_status": "cancelled",
+            "cancelled_booking_count": len(active_bookings),
+            "reopened_request_count": len(active_bookings),
+            "reserved_seats": 0,
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+# Student trip engagement, safety and live location features
+
+def set_driver_availability(driver_id, is_available):
+    _validate_booking_id(driver_id, "driver ID")
+    if not isinstance(is_available, bool):
+        raise ValueError("Availability must be true or false.")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO driver_presence (user_id, is_available)
+                   VALUES (%s, %s)
+                   ON DUPLICATE KEY UPDATE
+                       is_available = VALUES(is_available),
+                       updated_at = CURRENT_TIMESTAMP""",
+                (driver_id, int(is_available)),
+            )
+            cursor.execute(
+                "SELECT is_available, updated_at FROM driver_presence WHERE user_id = %s",
+                (driver_id,),
+            )
+            result = cursor.fetchone()
+        connection.commit()
+        return result
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def get_driver_availability(driver_id):
+    """Return online status only while the driver's heartbeat is recent."""
+    _validate_booking_id(driver_id, "driver ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT
+                       CASE
+                           WHEN is_available = 1
+                            AND updated_at >= CURRENT_TIMESTAMP - INTERVAL 10 MINUTE
+                           THEN 1
+                           ELSE 0
+                       END AS is_available,
+                       updated_at
+                   FROM driver_presence
+                   WHERE user_id = %s""",
+                (driver_id,),
+            )
+            result = cursor.fetchone()
+        return result or {"is_available": 0, "updated_at": None}
+    finally:
+        connection.close()
+
+
+def get_driver_confirmed_bookings(driver_id):
+    _validate_booking_id(driver_id, "driver ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT b.id, b.ride_request_id, b.ride_offer_id,
+                          b.passenger_count, b.status, b.started_at, b.completed_at,
+                          r.passenger_id, r.origin_address AS passenger_origin_address,
+                          r.destination_address AS passenger_destination_address,
+                          r.travel_date, r.departure_time,
+                          o.origin_address AS driver_origin_address,
+                          o.destination_address AS driver_destination_address,
+                          o.available_seats, o.reserved_seats,
+                          p.display_name AS passenger_name,
+                          p.university AS passenger_university
+                   FROM ride_bookings b
+                   JOIN ride_requests r ON r.id = b.ride_request_id
+                   JOIN ride_offers o ON o.id = b.ride_offer_id
+                   JOIN users p ON p.id = r.passenger_id
+                   WHERE o.driver_id = %s
+                     AND b.status IN ('confirmed', 'in_progress', 'completed')
+                   ORDER BY b.created_at DESC, b.id DESC""",
+                (driver_id,),
+            )
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+
+def start_ride_booking(booking_id, driver_id):
+    """Start one confirmed booking after all pending requests are resolved."""
+    _validate_booking_id(booking_id, "booking ID")
+    _validate_booking_id(driver_id, "driver ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT ride_request_id, ride_offer_id FROM ride_bookings WHERE id = %s LIMIT 1",
+                (booking_id,),
+            )
+            reference = cursor.fetchone()
+            if reference is None:
+                raise ValueError("Booking not found.")
+
+            request_id = reference["ride_request_id"]
+            offer_id = reference["ride_offer_id"]
+
+            cursor.execute(
+                "SELECT id, passenger_id, status FROM ride_requests WHERE id = %s LIMIT 1 FOR UPDATE",
+                (request_id,),
+            )
+            ride_request = cursor.fetchone()
+            if ride_request is None:
+                raise ValueError("Passenger request not found.")
+
+            cursor.execute(
+                "SELECT id, driver_id, status FROM ride_offers WHERE id = %s LIMIT 1 FOR UPDATE",
+                (offer_id,),
+            )
+            offer = cursor.fetchone()
+            if offer is None or offer["driver_id"] != driver_id:
+                raise ValueError("Booking not found for this driver.")
+            if offer["status"] != "open":
+                raise ValueError("This ride offer is no longer active.")
+
+            cursor.execute(
+                """SELECT id FROM ride_bookings
+                   WHERE ride_offer_id = %s AND status = 'pending'
+                   LIMIT 1 FOR UPDATE""",
+                (offer_id,),
+            )
+            if cursor.fetchone() is not None:
+                raise ValueError(
+                    "Please accept or reject all pending requests before starting this journey."
+                )
+
+            cursor.execute(
+                "SELECT id, status FROM ride_bookings WHERE id = %s LIMIT 1 FOR UPDATE",
+                (booking_id,),
+            )
+            booking = cursor.fetchone()
+            if booking is None or booking["status"] != "confirmed":
+                raise ValueError("Only a confirmed booking can be started.")
+            if ride_request["status"] != "booked":
+                raise ValueError("The passenger request is not in a confirmed state.")
+
+            cursor.execute(
+                """UPDATE ride_bookings
+                   SET status = 'in_progress', started_at = CURRENT_TIMESTAMP
+                   WHERE id = %s AND status = 'confirmed'""",
+                (booking_id,),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("The trip could not be started.")
+
+            cursor.execute(
+                "UPDATE ride_requests SET status = 'in_progress' WHERE id = %s AND status = 'booked'",
+                (request_id,),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("The passenger request could not be updated.")
+
+            cursor.execute(
+                """INSERT INTO user_notifications
+                   (user_id, booking_id, notification_type, title, message)
+                   VALUES (%s, %s, 'trip_started', 'Your journey has started',
+                           'Your driver has started the journey. Live location is available if they choose to share it.')""",
+                (ride_request["passenger_id"], booking_id),
+            )
+            cursor.execute("SELECT * FROM ride_bookings WHERE id = %s", (booking_id,))
+            result = cursor.fetchone()
+        connection.commit()
+        return result
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def complete_ride_booking(booking_id, driver_id, points_per_user=10):
+    """Complete a live booking and award idempotent demo SmartPoints."""
+    _validate_booking_id(booking_id, "booking ID")
+    _validate_booking_id(driver_id, "driver ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT ride_request_id, ride_offer_id FROM ride_bookings WHERE id = %s LIMIT 1",
+                (booking_id,),
+            )
+            reference = cursor.fetchone()
+            if reference is None:
+                raise ValueError("Booking not found.")
+
+            request_id = reference["ride_request_id"]
+            offer_id = reference["ride_offer_id"]
+
+            cursor.execute(
+                "SELECT id, passenger_id, status FROM ride_requests WHERE id = %s LIMIT 1 FOR UPDATE",
+                (request_id,),
+            )
+            ride_request = cursor.fetchone()
+            if ride_request is None:
+                raise ValueError("Passenger request not found.")
+
+            cursor.execute(
+                "SELECT id, driver_id, status FROM ride_offers WHERE id = %s LIMIT 1 FOR UPDATE",
+                (offer_id,),
+            )
+            offer = cursor.fetchone()
+            if offer is None or offer["driver_id"] != driver_id:
+                raise ValueError("Booking not found for this driver.")
+
+            cursor.execute(
+                "SELECT id, status FROM ride_bookings WHERE id = %s LIMIT 1 FOR UPDATE",
+                (booking_id,),
+            )
+            booking = cursor.fetchone()
+            if booking is None or booking["status"] != "in_progress":
+                raise ValueError("Only an active trip can be completed.")
+            if ride_request["status"] != "in_progress":
+                raise ValueError("The passenger request is not marked as in progress.")
+
+            cursor.execute(
+                """UPDATE ride_bookings SET status = 'completed', completed_at = CURRENT_TIMESTAMP
+                   WHERE id = %s AND status = 'in_progress'""",
+                (booking_id,),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("The trip could not be marked complete.")
+
+            cursor.execute(
+                "UPDATE ride_requests SET status = 'completed' WHERE id = %s AND status = 'in_progress'",
+                (request_id,),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("The passenger request could not be marked complete.")
+
+            for user_id in (ride_request["passenger_id"], driver_id):
+                cursor.execute(
+                    """INSERT INTO smartpoints_transactions
+                       (user_id, ride_booking_id, points_change,
+                        transaction_type, description)
+                       VALUES (%s, %s, %s, 'trip_completed',
+                               'SmartPoints awarded for completing a SmartRide trip')
+                       ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)""",
+                    (user_id, booking_id, points_per_user),
+                )
+                cursor.execute(
+                    """INSERT INTO user_notifications
+                       (user_id, booking_id, notification_type, title, message)
+                       VALUES (%s, %s, 'trip_completed', 'Trip completed',
+                               'Your SmartRide trip is complete. 10 SmartPoints have been added.')""",
+                    (user_id, booking_id),
+                )
+
+            cursor.execute("DELETE FROM driver_live_locations WHERE booking_id = %s", (booking_id,))
+
+            cursor.execute(
+                """SELECT COUNT(*) AS active_count FROM ride_bookings
+                   WHERE ride_offer_id = %s
+                     AND status IN ('pending', 'confirmed', 'in_progress')""",
+                (offer_id,),
+            )
+            active = cursor.fetchone()
+            if active and int(active["active_count"]) == 0:
+                cursor.execute(
+                    "UPDATE ride_offers SET status = 'completed' WHERE id = %s AND driver_id = %s AND status = 'open'",
+                    (offer_id, driver_id),
+                )
+
+            cursor.execute("SELECT * FROM ride_bookings WHERE id = %s", (booking_id,))
+            result = cursor.fetchone()
+        connection.commit()
+        return result
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def save_driver_live_location(booking_id, driver_id, latitude, longitude, accuracy_metres=None):
+    _validate_booking_id(booking_id, "booking ID")
+    _validate_booking_id(driver_id, "driver ID")
+
+    coords = _validate_coordinates({
+        "latitude": (latitude, -90, 90),
+        "longitude": (longitude, -180, 180),
+    })
+
+    if accuracy_metres is not None:
+        try:
+            accuracy_metres = float(accuracy_metres)
+        except (TypeError, ValueError):
+            raise ValueError("Location accuracy is invalid.")
+
+        if not math.isfinite(accuracy_metres) or accuracy_metres < 0:
+            raise ValueError("Location accuracy is invalid.")
+
+        if accuracy_metres > 1000:
+            raise ValueError(
+                "Location accuracy is too low. Wait for a more accurate GPS reading."
+            )
+
+    connection = get_db_connection()
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT b.status, o.driver_id, o.id AS ride_offer_id
+                   FROM ride_bookings b
+                   JOIN ride_offers o ON o.id = b.ride_offer_id
+                   WHERE b.id = %s AND o.driver_id = %s
+                   LIMIT 1""",
+                (booking_id, driver_id),
+            )
+
+            booking = cursor.fetchone()
+
+            if booking is None or booking["status"] != "in_progress":
+                raise ValueError(
+                    "Live location is available only for your active trip."
+                )
+
+            cursor.execute(
+                """INSERT INTO driver_live_locations
+                   (
+                       booking_id,
+                       ride_offer_id,
+                       driver_id,
+                       latitude,
+                       longitude,
+                       accuracy_metres,
+                       sharing_enabled
+                   )
+                   VALUES (%s, %s, %s, %s, %s, %s, 1)
+                   ON DUPLICATE KEY UPDATE
+                       latitude = VALUES(latitude),
+                       longitude = VALUES(longitude),
+                       accuracy_metres = VALUES(accuracy_metres),
+                       sharing_enabled = 1,
+                       updated_at = CURRENT_TIMESTAMP""",
+                (
+                    booking_id,
+                    booking["ride_offer_id"],
+                    driver_id,
+                    coords["latitude"],
+                    coords["longitude"],
+                    accuracy_metres,
+                ),
+            )
+
+        connection.commit()
+
+        return {
+            "booking_id": booking_id,
+            "latitude": coords["latitude"],
+            "longitude": coords["longitude"],
+            "accuracy_metres": accuracy_metres,
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def get_booking_live_location(booking_id, passenger_id):
+    _validate_booking_id(booking_id, "booking ID")
+    _validate_booking_id(passenger_id, "passenger ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT l.booking_id, l.latitude, l.longitude, l.accuracy_metres,
+                          l.updated_at, l.sharing_enabled
+                   FROM driver_live_locations l
+                   JOIN ride_bookings b ON b.id = l.booking_id
+                   JOIN ride_requests r ON r.id = b.ride_request_id
+                   WHERE b.id = %s AND r.passenger_id = %s
+                     AND b.status = 'in_progress' AND l.sharing_enabled = 1
+                     AND l.updated_at >= CURRENT_TIMESTAMP - INTERVAL 60 SECOND
+                   LIMIT 1""",
+                (booking_id, passenger_id),
+            )
+            return cursor.fetchone()
+    finally:
+        connection.close()
+
+
+def stop_driver_live_location(booking_id, driver_id):
+    _validate_booking_id(booking_id, "booking ID")
+    _validate_booking_id(driver_id, "driver ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """UPDATE driver_live_locations SET sharing_enabled = 0
+                   WHERE booking_id = %s AND driver_id = %s""",
+                (booking_id, driver_id),
+            )
+            changed = cursor.rowcount
+        connection.commit()
+        return changed
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def create_ride_review(booking_id, reviewer_id, rating, comment=""):
+    _validate_booking_id(booking_id, "booking ID")
+    _validate_booking_id(reviewer_id, "reviewer ID")
+    if isinstance(rating, bool) or not isinstance(rating, int) or rating < 1 or rating > 5:
+        raise ValueError("Choose a rating from 1 to 5 stars.")
+    if not isinstance(comment, str) or len(comment.strip()) > 1000:
+        raise ValueError("Review comments must be 1,000 characters or fewer.")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT b.status, r.passenger_id, o.driver_id
+                   FROM ride_bookings b
+                   JOIN ride_requests r ON r.id = b.ride_request_id
+                   JOIN ride_offers o ON o.id = b.ride_offer_id
+                   WHERE b.id = %s LIMIT 1 FOR UPDATE""",
+                (booking_id,),
+            )
+            booking = cursor.fetchone()
+            if booking is None or booking["status"] != "completed":
+                raise ValueError("Reviews are available after a trip is completed.")
+            if reviewer_id == booking["passenger_id"]:
+                reviewee_id = booking["driver_id"]
+            elif reviewer_id == booking["driver_id"]:
+                reviewee_id = booking["passenger_id"]
+            else:
+                raise ValueError("You were not part of this booking.")
+            cursor.execute(
+                "SELECT id FROM ride_reviews WHERE booking_id = %s AND reviewer_user_id = %s LIMIT 1",
+                (booking_id, reviewer_id),
+            )
+            if cursor.fetchone() is not None:
+                raise ValueError("You have already reviewed this trip.")
+            cursor.execute(
+                """INSERT INTO ride_reviews
+                   (booking_id, reviewer_user_id, reviewee_user_id, rating, comment)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (booking_id, reviewer_id, reviewee_id, rating, comment.strip() or None),
+            )
+            review_id = cursor.lastrowid
+        connection.commit()
+        return {"id": review_id, "booking_id": booking_id, "reviewee_id": reviewee_id, "rating": rating}
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def get_user_review_summary(user_id):
+    """Return an accurate lifetime review count and average rating."""
+    _validate_booking_id(user_id, "user ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT COUNT(*) AS review_count, ROUND(AVG(rating), 1) AS average_rating
+                   FROM ride_reviews WHERE reviewee_user_id = %s""",
+                (user_id,),
+            )
+            return cursor.fetchone() or {"review_count": 0, "average_rating": None}
+    finally:
+        connection.close()
+
+
+def get_user_received_reviews(user_id):
+    _validate_booking_id(user_id, "user ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT rr.id, rr.booking_id, rr.rating, rr.comment, rr.created_at,
+                          u.display_name AS reviewer_name
+                   FROM ride_reviews rr JOIN users u ON u.id = rr.reviewer_user_id
+                   WHERE rr.reviewee_user_id = %s ORDER BY rr.created_at DESC LIMIT 20""",
+                (user_id,),
+            )
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+
+def create_safety_report(booking_id, reporter_id, category, description):
+    _validate_booking_id(booking_id, "booking ID")
+    _validate_booking_id(reporter_id, "reporter ID")
+    allowed = {"unsafe_driving", "harassment", "route_issue", "conduct", "other"}
+    if not isinstance(category, str) or category not in allowed:
+        raise ValueError("Choose a valid safety report category.")
+    if not isinstance(description, str) or not description.strip() or len(description.strip()) > 1000:
+        raise ValueError("Please provide a description of up to 1,000 characters.")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT r.passenger_id, o.driver_id
+                   FROM ride_bookings b JOIN ride_requests r ON r.id = b.ride_request_id
+                   JOIN ride_offers o ON o.id = b.ride_offer_id WHERE b.id = %s""",
+                (booking_id,),
+            )
+            booking = cursor.fetchone()
+            if booking is None or reporter_id not in (booking["passenger_id"], booking["driver_id"]):
+                raise ValueError("You can only report a trip you were part of.")
+            reported_id = booking["driver_id"] if reporter_id == booking["passenger_id"] else booking["passenger_id"]
+            cursor.execute(
+                """INSERT INTO safety_reports
+                   (booking_id, reporter_user_id, reported_user_id, category, description)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (booking_id, reporter_id, reported_id, category, description.strip()),
+            )
+            report_id = cursor.lastrowid
+            cursor.execute(
+                """INSERT INTO user_notifications
+                   (user_id, booking_id, notification_type, title, message)
+                   VALUES (%s, %s, 'safety_report', 'Safety report received',
+                           'Your report has been recorded for review by the SmartRide project team.')""",
+                (reporter_id, booking_id),
+            )
+        connection.commit()
+        return {"id": report_id, "status": "received"}
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def get_user_smartpoints(user_id):
+    _validate_booking_id(user_id, "user ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT COALESCE(SUM(points_change), 0) AS balance
+                   FROM smartpoints_transactions WHERE user_id = %s""",
+                (user_id,),
+            )
+            balance = cursor.fetchone()
+            cursor.execute(
+                """SELECT
+                       points_change AS points,
+                       transaction_type AS reason,
+                       description,
+                       COALESCE(ride_booking_id, booking_id) AS booking_id,
+                       created_at
+                   FROM smartpoints_transactions
+                   WHERE user_id = %s
+                   ORDER BY created_at DESC LIMIT 20""",
+                (user_id,),
+            )
+            transactions = cursor.fetchall()
+        return {"balance": int(balance["balance"] or 0), "transactions": transactions}
+    finally:
+        connection.close()
+
+
+def create_user_notification(user_id, notification_type, title, message, booking_id=None):
+    _validate_booking_id(user_id, "user ID")
+    if not title or len(title) > 140 or not message or len(message) > 500:
+        raise ValueError("Notification text is invalid.")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO user_notifications
+                   (user_id, booking_id, notification_type, title, message)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (user_id, booking_id, notification_type, title, message),
+            )
+            result = cursor.lastrowid
+        connection.commit()
+        return result
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def get_user_notifications(user_id):
+    _validate_booking_id(user_id, "user ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """SELECT id, notification_type, title, message, booking_id,
+                          read_at, created_at FROM user_notifications
+                   WHERE user_id = %s ORDER BY created_at DESC LIMIT 30""",
+                (user_id,),
+            )
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+
+def mark_user_notification_read(notification_id, user_id):
+    _validate_booking_id(notification_id, "notification ID")
+    _validate_booking_id(user_id, "user ID")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP
+                   WHERE id = %s AND user_id = %s AND read_at IS NULL""",
+                (notification_id, user_id),
+            )
+            changed = cursor.rowcount
+        connection.commit()
+        return changed
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()

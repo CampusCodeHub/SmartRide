@@ -37,6 +37,25 @@ from db import (
     get_user_ride_bookings,
     accept_ride_booking,
     reject_ride_booking,
+    cancel_ride_booking,
+    cancel_ride_request,
+    cancel_ride_offer,
+    set_driver_availability,
+    get_driver_availability,
+    get_driver_confirmed_bookings,
+    start_ride_booking,
+    complete_ride_booking,
+    save_driver_live_location,
+    get_booking_live_location,
+    stop_driver_live_location,
+    create_ride_review,
+    get_user_received_reviews,
+    get_user_review_summary,
+    create_safety_report,
+    get_user_smartpoints,
+    create_user_notification,
+    get_user_notifications,
+    mark_user_notification_read,
 )
 
 from services.geocoding import (
@@ -76,6 +95,8 @@ def validate_journey(data):
     departure_time = data.get("departure_time", "")
     max_detour = data.get("max_detour", "")
     passengers = data.get("passengers", "")
+    women_only = data.get("women_only") in {"on", "1", "true", True}
+    accessibility_required = data.get("accessibility_required") in {"on", "1", "true", True}
 
     error = None
     selected_date = None
@@ -123,6 +144,8 @@ def validate_journey(data):
         "departure_time": departure_time,
         "max_detour": max_detour,
         "passengers": passengers,
+        "women_only": women_only,
+        "accessibility_required": accessibility_required,
     }
 
     if error:
@@ -136,6 +159,8 @@ def validate_journey(data):
         "departure_time": departure_time,
         "max_detour": int(max_detour),
         "passengers": int(passengers),
+        "women_only": women_only,
+        "accessibility_required": accessibility_required,
     }
 
     return journey, form_data, None
@@ -155,6 +180,8 @@ def validate_ride_offer(data):
     available_seats = data.get("available_seats", "")
     max_detour = data.get("max_detour", "")
     estimated_cost_raw = data.get("estimated_total_cost", "")
+    women_only = data.get("women_only") in {"on", "1", "true", True}
+    accessibility_supported = data.get("accessibility_supported") in {"on", "1", "true", True}
 
     error = None
     selected_date = None
@@ -233,6 +260,8 @@ def validate_ride_offer(data):
         "available_seats": available_seats,
         "max_detour": max_detour,
         "estimated_total_cost": estimated_cost_raw,
+        "women_only": women_only,
+        "accessibility_supported": accessibility_supported,
     }
 
     if error:
@@ -248,6 +277,8 @@ def validate_ride_offer(data):
         "max_detour": int(max_detour),
         "estimated_total_cost": estimated_total_cost,
         "currency": "GBP",
+        "women_only": women_only,
+        "accessibility_supported": accessibility_supported,
     }
 
     return offer, form_data, None
@@ -521,6 +552,10 @@ def find_ride():
             departure_time=journey["departure_time"],
             passenger_count=journey["passengers"],
             max_detour_minutes=journey["max_detour"],
+            **({
+                "women_only": journey["women_only"],
+                "accessibility_required": journey["accessibility_required"],
+            } if journey["women_only"] or journey["accessibility_required"] else {}),
         )
 
     except Exception:
@@ -698,6 +733,10 @@ def offer_ride():
             max_detour_minutes=offer["max_detour"],
             estimated_total_cost=offer["estimated_total_cost"],
             currency=offer["currency"],
+            **({
+                "women_only": offer["women_only"],
+                "accessibility_supported": offer["accessibility_supported"],
+            } if offer["women_only"] or offer["accessibility_supported"] else {}),
         )
 
     except Exception:
@@ -762,6 +801,14 @@ def dashboard():
 
         ride_requests = get_user_ride_requests(user["id"])
         ride_offers = get_user_ride_offers(user["id"])
+        driver_availability = {"is_available": 0, "updated_at": None}
+        driver_confirmed_bookings = []
+        if user.get("driver_verification_status") == "demo_verified":
+            try:
+                driver_availability = get_driver_availability(user["id"])
+                driver_confirmed_bookings = get_driver_confirmed_bookings(user["id"])
+            except Exception:
+                app.logger.exception("Driver dashboard features are temporarily unavailable")
 
         return render_template(
             "dashboard.html",
@@ -770,6 +817,8 @@ def dashboard():
             ride_offers=ride_offers,
             request_count=len(ride_requests),
             offer_count=len(ride_offers),
+            driver_availability=driver_availability,
+            driver_confirmed_bookings=driver_confirmed_bookings,
         )
 
     except Exception:
@@ -778,6 +827,20 @@ def dashboard():
         )
 
         return "Unable to load your dashboard right now.", 500
+
+
+# =========================================
+# PASSENGER DRIVER-OFFER MATCHING PAGE
+# =========================================
+
+@app.route("/ride-requests/<int:request_id>/matches")
+def ride_request_match_page(request_id):
+    """Display compatible driver offers for a saved passenger request."""
+
+    return render_template(
+        "ride_request_matches.html",
+        request_id=request_id,
+    )
 
 
 # =========================================
@@ -1474,11 +1537,53 @@ def request_ride_booking(request_id):
         }), 400
 
     try:
+        # Never trust a browser-submitted offer ID on its own.
+        # Re-run the matching and road-detour checks server-side so
+        # passengers cannot request a booking for an incompatible offer.
+        matching_results = find_matching_offers_for_request(
+            ride_request_id=request_id,
+            passenger_id=user["id"],
+            verify_road_routes=True,
+        )
+
+        verified_offer = next(
+            (
+                match
+                for match in matching_results.get("matches", [])
+                if (
+                    match.get("offer_id") == offer_id
+                    and match.get("road_route_status") == "accepted"
+                    and match.get("road_route_verified") is True
+                    and match.get("detour_within_limit") is True
+                    and match.get("passenger_detour_within_limit") is True
+                )
+            ),
+            None,
+        )
+
+        if verified_offer is None:
+            return jsonify({
+                "success": False,
+                "error": (
+                    "This offer is not currently a verified match for "
+                    "your journey. Refresh your driver offers and choose "
+                    "a route that satisfies both detour limits."
+                ),
+            }), 409
+
         booking = create_ride_booking(
             ride_request_id=request_id,
             ride_offer_id=offer_id,
             passenger_id=user["id"],
         )
+        try:
+            create_user_notification(
+                booking["driver_id"], "booking_request", "New booking request",
+                f"{user.get('display_name', 'A student')} requested {booking['passenger_count']} seat(s) on your ride.",
+                booking["id"],
+            )
+        except Exception:
+            app.logger.exception("Could not create booking notification")
 
         return jsonify({
             "success": True,
@@ -1606,6 +1711,13 @@ def accept_booking(booking_id):
             booking_id=booking_id,
             driver_id=user["id"],
         )
+        try:
+            create_user_notification(
+                booking["passenger_id"], "booking_confirmed", "Ride confirmed",
+                "The driver accepted your booking. Your seats are reserved.", booking_id,
+            )
+        except Exception:
+            app.logger.exception("Could not create booking confirmation notification")
 
         return jsonify({
             "success": True,
@@ -1655,6 +1767,13 @@ def reject_booking(booking_id):
             booking_id=booking_id,
             driver_id=user["id"],
         )
+        try:
+            create_user_notification(
+                booking["passenger_id"], "booking_rejected", "Booking not accepted",
+                "The driver could not accept this request. You can search for another ride.", booking_id,
+            )
+        except Exception:
+            app.logger.exception("Could not create booking rejection notification")
 
         return jsonify({
             "success": True,
@@ -1678,6 +1797,189 @@ def reject_booking(booking_id):
             "success": False,
             "error": "Unable to reject this booking right now.",
         }), 500
+
+# =========================================
+# RIDE CANCELLATION API
+# =========================================
+
+def get_cancellation_reason():
+    """Validate the JSON cancellation reason."""
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return None, (
+            jsonify({
+                "success": False,
+                "error": "A JSON request body is required.",
+            }),
+            400,
+        )
+
+    reason = data.get("reason")
+
+    if not isinstance(reason, str) or not reason.strip():
+        return None, (
+            jsonify({
+                "success": False,
+                "error": "Please provide a cancellation reason.",
+            }),
+            400,
+        )
+
+    reason = reason.strip()
+
+    if len(reason) > 500:
+        return None, (
+            jsonify({
+                "success": False,
+                "error": "Cancellation reasons must be 500 characters or fewer.",
+            }),
+            400,
+        )
+
+    return reason, None
+
+
+@app.route(
+    "/api/bookings/<int:booking_id>/cancel",
+    methods=["POST"],
+)
+def cancel_booking(booking_id):
+    """Allow a passenger to cancel their own booking."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    reason, error_response = get_cancellation_reason()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        result = cancel_ride_booking(
+            booking_id=booking_id,
+            passenger_id=user["id"],
+            reason=reason,
+        )
+
+        return jsonify({
+            "success": True,
+            "message": (
+                "Booking cancelled successfully. "
+                "Your ride request is available for matching again."
+            ),
+            "cancellation": result,
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error),
+        }), 409
+
+    except Exception:
+        app.logger.exception("Passenger booking cancellation failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to cancel this booking right now.",
+        }), 500
+
+
+@app.route(
+    "/api/ride-requests/<int:request_id>/cancel",
+    methods=["POST"],
+)
+def cancel_passenger_request(request_id):
+    """Allow a passenger to withdraw their own ride request."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    reason, error_response = get_cancellation_reason()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        result = cancel_ride_request(
+            request_id=request_id,
+            passenger_id=user["id"],
+            reason=reason,
+        )
+
+        return jsonify({
+            "success": True,
+            "message": "Your ride request has been cancelled.",
+            "cancellation": result,
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error),
+        }), 409
+
+    except Exception:
+        app.logger.exception("Passenger ride request cancellation failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to cancel your ride request right now.",
+        }), 500
+
+
+@app.route(
+    "/api/ride-offers/<int:offer_id>/cancel",
+    methods=["POST"],
+)
+def cancel_driver_offer(offer_id):
+    """Allow a driver to cancel their own ride offer."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    reason, error_response = get_cancellation_reason()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        result = cancel_ride_offer(
+            offer_id=offer_id,
+            driver_id=user["id"],
+            reason=reason,
+        )
+
+        return jsonify({
+            "success": True,
+            "message": (
+                "Your ride offer has been cancelled. "
+                "Affected passenger requests have been reopened."
+            ),
+            "cancellation": result,
+        }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "success": False,
+            "error": str(error),
+        }), 409
+
+    except Exception:
+        app.logger.exception("Driver ride offer cancellation failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to cancel this ride offer right now.",
+        }), 500
+
 
 
 
@@ -2631,6 +2933,262 @@ def update_demo_adjustment_payment_status(adjustment_payment_id):
     # =========================================
 # APPLICATION ENTRY POINT
 # =========================================
+
+
+
+# Driver availability, live trips, reviews, safety and rewards
+
+def _json_user():
+    user, error = get_current_active_user()
+    return user, error
+
+
+@app.route("/api/driver/availability", methods=["GET", "POST"])
+def driver_availability_api():
+    user, error = _json_user()
+    if error is not None:
+        return error
+    if user.get("driver_verification_status") != "demo_verified":
+        return jsonify({"success": False, "error": "Complete driver verification first."}), 403
+    try:
+        if request.method == "GET":
+            state = get_driver_availability(user["id"])
+        else:
+            data = request.get_json(silent=True) or {}
+            value = data.get("is_available")
+            if not isinstance(value, bool):
+                return jsonify({"success": False, "error": "Choose online or offline."}), 400
+            state = set_driver_availability(user["id"], value)
+        return jsonify({"success": True, "is_available": bool(state["is_available"]),
+                        "updated_at": _serialize_matching_value(state.get("updated_at"))}), 200
+    except Exception:
+        app.logger.exception("Driver availability update failed")
+        return jsonify({"success": False, "error": "Unable to update availability."}), 500
+
+
+@app.route("/api/my-driver-bookings", methods=["GET"])
+def my_driver_active_bookings():
+    user, error = _json_user()
+    if error is not None:
+        return error
+    if user.get("driver_verification_status") != "demo_verified":
+        return jsonify({"success": False, "error": "Driver verification is required."}), 403
+    try:
+        bookings = get_driver_confirmed_bookings(user["id"])
+        return jsonify({"success": True, "bookings": [
+            {key: _serialize_matching_value(value) for key, value in item.items()}
+            for item in bookings
+        ]}), 200
+    except Exception:
+        app.logger.exception("Driver active trips retrieval failed")
+        return jsonify({"success": False, "error": "Unable to retrieve your active trips."}), 500
+
+
+@app.route("/api/bookings/<int:booking_id>/start", methods=["POST"])
+def start_booking_trip(booking_id):
+    user, error = _json_user()
+    if error is not None:
+        return error
+    if user.get("driver_verification_status") != "demo_verified":
+        return jsonify({"success": False, "error": "Driver verification is required."}), 403
+    try:
+        booking = start_ride_booking(booking_id, user["id"])
+        return jsonify({"success": True, "message": "Trip started. You can now share your live location.",
+                        "booking": {key: _serialize_matching_value(value) for key, value in booking.items()}}), 200
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 409
+    except Exception:
+        app.logger.exception("Trip start failed")
+        return jsonify({"success": False, "error": "Unable to start this trip."}), 500
+
+
+@app.route("/api/bookings/<int:booking_id>/complete", methods=["POST"])
+def complete_booking_trip(booking_id):
+    user, error = _json_user()
+    if error is not None:
+        return error
+    if user.get("driver_verification_status") != "demo_verified":
+        return jsonify({"success": False, "error": "Driver verification is required."}), 403
+    try:
+        booking = complete_ride_booking(booking_id, user["id"])
+        return jsonify({"success": True, "message": "Trip completed. SmartPoints have been awarded to both participants.",
+                        "booking": {key: _serialize_matching_value(value) for key, value in booking.items()}}), 200
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 409
+    except Exception:
+        app.logger.exception("Trip completion failed")
+        return jsonify({"success": False, "error": "Unable to complete this trip."}), 500
+
+
+@app.route("/api/bookings/<int:booking_id>/live-location", methods=["GET", "POST"])
+def booking_live_location(booking_id):
+    user, error = _json_user()
+    if error is not None:
+        return error
+
+    try:
+        if request.method == "POST":
+            if user.get("driver_verification_status") != "demo_verified":
+                return jsonify({
+                    "success": False,
+                    "error": "Only the verified driver can share trip location."
+                }), 403
+
+            data = request.get_json(silent=True) or {}
+
+            location = save_driver_live_location(
+                booking_id,
+                user["id"],
+                data.get("latitude"),
+                data.get("longitude"),
+                data.get("accuracy_metres"),
+            )
+
+            return jsonify({
+                "success": True,
+                "location": location
+            }), 200
+
+        location = get_booking_live_location(booking_id, user["id"])
+
+        if location is None:
+            return jsonify({
+                "success": True,
+                "location": None,
+                "message": "Waiting for the driver to share their live location."
+            }), 200
+
+        return jsonify({
+            "success": True,
+            "location": {
+                key: _serialize_matching_value(value)
+                for key, value in location.items()
+            }
+        }), 200
+
+    except ValueError as exc:
+        return jsonify({
+            "success": False,
+            "error": str(exc)
+        }), 409
+
+    except Exception:
+        app.logger.exception("Live location operation failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to retrieve or update live location."
+        }), 500
+
+
+@app.route("/api/bookings/<int:booking_id>/live-location/stop", methods=["POST"])
+def stop_booking_location(booking_id):
+    user, error = _json_user()
+    if error is not None:
+        return error
+    try:
+        stop_driver_live_location(booking_id, user["id"])
+        return jsonify({"success": True, "message": "Live location sharing stopped."}), 200
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 409
+    except Exception:
+        app.logger.exception("Stopping live location failed")
+        return jsonify({"success": False, "error": "Unable to stop location sharing."}), 500
+
+
+@app.route("/api/bookings/<int:booking_id>/reviews", methods=["POST"])
+def submit_booking_review(booking_id):
+    user, error = _json_user()
+    if error is not None:
+        return error
+    data = request.get_json(silent=True) or {}
+    rating = data.get("rating")
+    comment = data.get("comment", "")
+    try:
+        review = create_ride_review(booking_id, user["id"], rating, comment)
+        return jsonify({"success": True, "message": "Thanks for reviewing your journey.", "review": review}), 201
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 409
+    except Exception:
+        app.logger.exception("Review submission failed")
+        return jsonify({"success": False, "error": "Unable to submit your review."}), 500
+
+
+@app.route("/api/my-reviews", methods=["GET"])
+def my_received_reviews():
+    user, error = _json_user()
+    if error is not None:
+        return error
+    try:
+        reviews = get_user_received_reviews(user["id"])
+        summary = get_user_review_summary(user["id"])
+        return jsonify({"success": True,
+                        "review_count": int(summary.get("review_count") or 0),
+                        "average_rating": (float(summary["average_rating"]) if summary.get("average_rating") is not None else None),
+                        "reviews": [{key: _serialize_matching_value(value) for key, value in item.items()} for item in reviews]}), 200
+    except Exception:
+        app.logger.exception("Review retrieval failed")
+        return jsonify({"success": False, "error": "Unable to retrieve reviews."}), 500
+
+
+@app.route("/api/bookings/<int:booking_id>/safety-reports", methods=["POST"])
+def submit_safety_report(booking_id):
+    user, error = _json_user()
+    if error is not None:
+        return error
+    data = request.get_json(silent=True) or {}
+    try:
+        report = create_safety_report(booking_id, user["id"], data.get("category"), data.get("description", ""))
+        return jsonify({"success": True, "message": "Your report has been recorded for review.", "report": report,
+                        "emergency_note": "For immediate danger in the UK, call 999 or 112."}), 201
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 409
+    except Exception:
+        app.logger.exception("Safety report submission failed")
+        return jsonify({"success": False, "error": "Unable to submit your safety report."}), 500
+
+
+@app.route("/api/my-smartpoints", methods=["GET"])
+def my_smartpoints():
+    user, error = _json_user()
+    if error is not None:
+        return error
+    try:
+        data = get_user_smartpoints(user["id"])
+        return jsonify({"success": True, "balance": data["balance"],
+                        "transactions": [{key: _serialize_matching_value(value) for key, value in item.items()} for item in data["transactions"]]}), 200
+    except Exception:
+        app.logger.exception("SmartPoints retrieval failed")
+        return jsonify({"success": False, "error": "Unable to retrieve SmartPoints."}), 500
+
+
+@app.route("/api/my-notifications", methods=["GET"])
+def my_notifications():
+    user, error = _json_user()
+    if error is not None:
+        return error
+    try:
+        items = get_user_notifications(user["id"])
+        return jsonify({"success": True, "notifications": [
+            {key: _serialize_matching_value(value) for key, value in item.items()} for item in items
+        ]}), 200
+    except Exception:
+        app.logger.exception("Notification retrieval failed")
+        return jsonify({"success": False, "error": "Unable to retrieve notifications."}), 500
+
+
+@app.route("/api/notifications/<int:notification_id>/read", methods=["POST"])
+def mark_notification_read(notification_id):
+    user, error = _json_user()
+    if error is not None:
+        return error
+    try:
+        changed = mark_user_notification_read(notification_id, user["id"])
+        return jsonify({"success": True, "updated": bool(changed)}), 200
+    except Exception:
+        app.logger.exception("Notification update failed")
+        return jsonify({"success": False, "error": "Unable to update notification."}), 500
+
 
 if __name__ == "__main__":
     app.run(debug=True)

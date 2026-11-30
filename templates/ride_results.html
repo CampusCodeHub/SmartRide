@@ -194,7 +194,13 @@
 
             <div class="results-actions">
 
-                {% if not saved %}
+                {% if saved %}
+                    <a
+                        class="results-home-button"
+                        href="{{ url_for('ride_request_match_page', request_id=journey.request_id) }}">
+                        Find compatible driver offers →
+                    </a>
+                {% else %}
                     <a
                         class="results-edit-button"
                         href="{{ url_for(

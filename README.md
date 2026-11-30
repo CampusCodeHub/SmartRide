@@ -12,36 +12,41 @@ The project's central differentiator is its **explainable ride-group optimisatio
 
 ## Project Status
 
-**Current development stage:** Core application, authentication, database integration, driver ride offers, passenger matching, road-route verification and group optimisation.
+**Current development stage:** Core scheduled carpooling, passenger and driver matching, route checks, group optimisation, booking and trip management, safety controls and student engagement features.
 
 ### Implemented functionality
 
-- Flask web application and responsive frontend.
-- Clerk authentication integration.
-- Student profile creation and database persistence.
-- TiDB Cloud database connectivity.
-- Passenger ride-request submission.
-- Driver ride-offer submission.
-- Address geocoding using OpenStreetMap Nominatim.
-- Geographic passenger matching.
-- Departure-time and vehicle-capacity checks.
-- Road-route verification using OSRM.
-- Passenger detour validation.
-- Intelligent passenger group selection.
-- Optimised pickup and drop-off sequencing.
-- Matching results dashboard.
-- Interactive Leaflet maps.
-- Automated backend and algorithm tests.
+- Flask web application, responsive pages and Clerk sign-in/profile integration.
+- TiDB Cloud persistence for student ride requests, driver offers and bookings.
+- Scheduled ride offers with spare seats and passenger ride requests.
+- Driver availability switch for receiving interest in published journeys. This is not automatic taxi dispatch.
+- Open-offer search, journey screening and OSRM road-route verification.
+- Driver and passenger detour checks, seat-capacity checks and multi-passenger group optimisation.
+- Passenger-facing compatible-offer page with a request-to-book action.
+- Driver accept/reject controls and transactional seat reservation.
+- Passenger booking history, cancellation of requests/offers/bookings and cancellation audit events.
+- Optional women-only matching preference and accessibility-need/vehicle-support matching.
+- Driver trip start/completion controls and optional browser-based live location sharing during an active trip.
+- Passenger map that follows a shared driver location while the trip is active.
+- Post-trip ratings and review display.
+- Safety incident reports tied to a booking.
+- SmartPoints demo rewards and in-app notifications.
+- Simulated cost sharing, the 5% service-fee calculation and unexpected trip-cost adjustments.
+- Automated pytest coverage for the core routes, database layer, matching and optimisation services.
 
-**Latest recorded test result: 169 tests passed.**
+The last full test run performed by the user before this final feature batch passed 216 tests. Run the complete suite again after applying this archive.
 
-The application has also been tested in a browser, including the passenger matching and group optimisation results.
+### Important prototype boundaries
 
-### Remaining development work
+- Student and driver verification statuses are demo states. No university or driving-licence provider is connected.
+- Women-only preferences are opt-in and self-declared. The application does not independently verify gender or identity.
+- Accessibility matching uses the passenger's stated need and the driver's stated vehicle capability. It is not a formal accessibility certification.
+- Driver availability means the driver is open to booking requests for a published scheduled journey. It does not create an Uber-style live dispatch marketplace.
+- Live location is optional, requires browser permission, is only shared for an active confirmed booking, and stops when the driver turns it off or the trip is completed. The browser tab must remain open for continuous updates; old locations expire after a short period.
+- Ratings, safety reports, SmartPoints and notifications are prototype workflows. Safety reports are stored for review; there is no separate staffed moderation console.
+- Cost calculations and payment statuses are simulated. No real money is collected or transferred.
 
-Student and driver verification workflows, women-only matching, accessibility features, ratings, SmartPoints, complete booking management and cost-sharing functionality remain part of the planned development.
-
-SmartRide is currently a development prototype, not a live ride-booking service.
+SmartRide remains an academic prototype, not a production transport service. Its features have not been reviewed for production safety, insurance, legal, privacy or operational compliance.
 
 ---
 
@@ -228,7 +233,7 @@ Implemented database functionality includes:
 - Transaction handling and rollback on failures.
 - Geographic coordinate validation.
 
-The database also contains supporting structures for planned group and booking functionality. The existence of a database table does not necessarily mean its complete application workflow has been implemented.
+The database includes booking, simulated payment, unexpected-cost adjustment and cancellation-audit structures. These support the current application workflows; women-only preferences, accessibility requirements, rewards and safety-reporting workflows still need dedicated schema and application work.
 
 ---
 
@@ -562,6 +567,26 @@ Team members should coordinate API contracts, database changes and shared-file m
 
 ---
 
+## Database migrations for the current prototype
+
+The updated source archive includes two migrations:
+
+- `migrations/001_ride_cancellation_events.sql` creates cancellation audit records. This was applied to the project's TiDB database earlier.
+- `migrations/002_student_safety_and_trip_features.sql` adds women-only and accessibility preference columns, trip start/completion timestamps, driver availability, live locations, SmartPoints, reviews, safety reports and notifications.
+
+**Apply migration 002 to the same TiDB database before running the new version of the application. Apply it once only.** Take a database backup or snapshot first. Run the SQL statements in the migration file using the TiDB SQL editor, execute the complete file in order, and check for errors before starting Flask. Do not run it again after it succeeds, because the `ALTER TABLE` statements add columns that should not be added twice.
+
+After applying the migration, activate the project virtual environment and run:
+
+```powershell
+python -m pytest -q
+python app.py
+```
+
+Use two verified demo accounts to demonstrate the passenger booking request, driver acceptance, trip start, optional location sharing, trip completion, review and SmartPoints flow. A browser must grant location permission for GPS sharing. Localhost and HTTPS are supported by browser geolocation; ordinary non-secure HTTP hosts are not.
+
+---
+
 ## Git Workflow
 
 Check the current branch and working tree:
@@ -608,3 +633,14 @@ GitHub: https://github.com/CampusCodeHub/SmartRide
 **SmartRide — MSc Computing Group Project**
 
 *Student journeys, made smarter.*
+
+
+## Migration 002 database note
+
+The TiDB database already contains a legacy `smartpoints_transactions` table with
+`points_change`, `transaction_type`, `description`, and `booking_id` (the latter
+references the older `bookings` table). Migration 002 preserves that table and
+adds nullable `ride_booking_id` referencing `ride_bookings`. New code writes to
+`points_change` / `transaction_type` and uses `ride_booking_id`; legacy rows and
+their original foreign key are retained. Apply the corrected migration only once
+after confirming the other migration objects/columns are absent.

@@ -687,3 +687,579 @@ def test_offer_ride_post_handles_database_failure(client):
         )
 
     assert response.status_code == 500
+
+
+# ---------------------------------------------------------------------------
+# Ride cancellation API tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("path", "operation"),
+    [
+        ("/api/bookings/5/cancel", "app.cancel_ride_booking"),
+        ("/api/ride-requests/7/cancel", "app.cancel_ride_request"),
+        ("/api/ride-offers/9/cancel", "app.cancel_ride_offer"),
+    ],
+)
+def test_cancellation_routes_require_sign_in(
+    client,
+    path,
+    operation,
+):
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value=None,
+        ),
+        patch(operation) as mock_cancel,
+    ):
+        response = client.post(
+            path,
+            json={"reason": "Change of plans"},
+        )
+
+    assert response.status_code == 401
+    mock_cancel.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("path", "operation", "expected_result", "expected_arguments"),
+    [
+        (
+            "/api/bookings/5/cancel",
+            "app.cancel_ride_booking",
+            {
+                "booking_id": 5,
+                "ride_request_id": 7,
+                "ride_offer_id": 9,
+                "booking_status": "cancelled",
+                "request_status": "open",
+            },
+            {
+                "booking_id": 5,
+                "passenger_id": 42,
+                "reason": "Change of plans",
+            },
+        ),
+        (
+            "/api/ride-requests/7/cancel",
+            "app.cancel_ride_request",
+            {
+                "ride_request_id": 7,
+                "ride_offer_id": 9,
+                "booking_id": 5,
+                "request_status": "cancelled",
+            },
+            {
+                "request_id": 7,
+                "passenger_id": 42,
+                "reason": "Change of plans",
+            },
+        ),
+        (
+            "/api/ride-offers/9/cancel",
+            "app.cancel_ride_offer",
+            {
+                "ride_offer_id": 9,
+                "offer_status": "cancelled",
+                "cancelled_booking_count": 2,
+                "reopened_request_count": 2,
+                "reserved_seats": 0,
+            },
+            {
+                "offer_id": 9,
+                "driver_id": 42,
+                "reason": "Change of plans",
+            },
+        ),
+    ],
+)
+def test_cancellation_routes_success(
+    client,
+    path,
+    operation,
+    expected_result,
+    expected_arguments,
+):
+    user = mock_authenticated_user()
+
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value="user_test123",
+        ),
+        patch(
+            "app.get_user_by_clerk_id",
+            return_value=user,
+        ),
+        patch(
+            operation,
+            return_value=expected_result,
+        ) as mock_cancel,
+    ):
+        response = client.post(
+            path,
+            json={"reason": "Change of plans"},
+        )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+
+    assert data["success"] is True
+    assert data["cancellation"] == expected_result
+
+    mock_cancel.assert_called_once_with(**expected_arguments)
+
+
+@pytest.mark.parametrize(
+    ("path", "operation"),
+    [
+        ("/api/bookings/5/cancel", "app.cancel_ride_booking"),
+        ("/api/ride-requests/7/cancel", "app.cancel_ride_request"),
+        ("/api/ride-offers/9/cancel", "app.cancel_ride_offer"),
+    ],
+)
+def test_cancellation_routes_reject_missing_reason(
+    client,
+    path,
+    operation,
+):
+    user = mock_authenticated_user()
+
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value="user_test123",
+        ),
+        patch(
+            "app.get_user_by_clerk_id",
+            return_value=user,
+        ),
+        patch(operation) as mock_cancel,
+    ):
+        response = client.post(
+            path,
+            json={"reason": "   "},
+        )
+
+    assert response.status_code == 400
+    assert "cancellation reason" in response.get_json()["error"].lower()
+    mock_cancel.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("path", "operation"),
+    [
+        ("/api/bookings/5/cancel", "app.cancel_ride_booking"),
+        ("/api/ride-requests/7/cancel", "app.cancel_ride_request"),
+        ("/api/ride-offers/9/cancel", "app.cancel_ride_offer"),
+    ],
+)
+def test_cancellation_routes_reject_overlong_reason(
+    client,
+    path,
+    operation,
+):
+    user = mock_authenticated_user()
+
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value="user_test123",
+        ),
+        patch(
+            "app.get_user_by_clerk_id",
+            return_value=user,
+        ),
+        patch(operation) as mock_cancel,
+    ):
+        response = client.post(
+            path,
+            json={"reason": "x" * 501},
+        )
+
+    assert response.status_code == 400
+    mock_cancel.assert_not_called()
+
+
+def test_cancellation_route_returns_conflict_for_invalid_state(client):
+    user = mock_authenticated_user()
+
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value="user_test123",
+        ),
+        patch(
+            "app.get_user_by_clerk_id",
+            return_value=user,
+        ),
+        patch(
+            "app.cancel_ride_booking",
+            side_effect=ValueError("This booking can no longer be cancelled."),
+        ),
+    ):
+        response = client.post(
+            "/api/bookings/5/cancel",
+            json={"reason": "Change of plans"},
+        )
+
+    assert response.status_code == 409
+    assert response.get_json()["success"] is False
+    assert "no longer be cancelled" in response.get_json()["error"]
+
+
+
+# ------------------------------------------------------------------
+# Passenger-facing driver-offer matching and booking integration
+# ------------------------------------------------------------------
+
+def test_passenger_driver_offer_match_page_loads(client):
+    response = client.get("/ride-requests/321/matches")
+
+    assert response.status_code == 200
+    assert b"Compatible driver offers" in response.data
+    assert b'data-request-id="321"' in response.data
+    assert b'data-booking-url="' in response.data
+    assert b"ride-request-matches.js" in response.data
+
+
+def test_passenger_matching_api_requires_sign_in(client):
+    with patch(
+        "app.get_authenticated_clerk_user_id",
+        return_value=None,
+    ):
+        response = client.get("/api/ride-requests/321/matches")
+
+    assert response.status_code == 401
+
+
+def test_passenger_matching_api_requires_student_verification(client):
+    user = mock_authenticated_user()
+
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value="user_test123",
+        ),
+        patch(
+            "app.get_user_by_clerk_id",
+            return_value=user,
+        ),
+        patch("app.find_matching_offers_for_request") as mock_matches,
+    ):
+        response = client.get("/api/ride-requests/321/matches")
+
+    assert response.status_code == 403
+    mock_matches.assert_not_called()
+
+
+def test_passenger_matching_api_returns_road_verified_offers(client):
+    user = mock_authenticated_user()
+    user["verification_status"] = "demo_verified"
+
+    matching_result = {
+        "matches": [
+            {
+                "offer_id": 55,
+                "driver_name": "Test Driver",
+                "road_route_status": "accepted",
+                "road_route_verified": True,
+                "passenger_detour_within_limit": True,
+            }
+        ],
+        "verified_match_count": 1,
+        "rejected_match_count": 0,
+        "pending_verification_count": 0,
+        "message": "One compatible offer found.",
+    }
+
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value="user_test123",
+        ),
+        patch(
+            "app.get_user_by_clerk_id",
+            return_value=user,
+        ),
+        patch(
+            "app.find_matching_offers_for_request",
+            return_value=matching_result,
+        ) as mock_matches,
+    ):
+        response = client.get("/api/ride-requests/321/matches")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["ride_request_id"] == 321
+    assert data["match_count"] == 1
+    assert data["verified_match_count"] == 1
+    assert data["matches"][0]["offer_id"] == 55
+    mock_matches.assert_called_once_with(
+        ride_request_id=321,
+        passenger_id=42,
+        verify_road_routes=True,
+    )
+
+
+def test_passenger_booking_rejects_offer_without_verified_match(client):
+    user = mock_authenticated_user()
+    user["verification_status"] = "demo_verified"
+
+    matching_result = {
+        "matches": [
+            {
+                "offer_id": 55,
+                "road_route_status": "unavailable",
+                "road_route_verified": False,
+                "passenger_detour_within_limit": None,
+            }
+        ],
+        "verified_match_count": 0,
+        "rejected_match_count": 0,
+        "pending_verification_count": 1,
+        "message": "Route verification unavailable.",
+    }
+
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value="user_test123",
+        ),
+        patch(
+            "app.get_user_by_clerk_id",
+            return_value=user,
+        ),
+        patch(
+            "app.find_matching_offers_for_request",
+            return_value=matching_result,
+        ),
+        patch("app.create_ride_booking") as mock_create,
+    ):
+        response = client.post(
+            "/api/ride-requests/321/bookings",
+            json={"offer_id": 55},
+        )
+
+    assert response.status_code == 409
+    assert "not currently a verified match" in response.get_json()["error"]
+    mock_create.assert_not_called()
+
+
+def test_passenger_booking_rejects_another_offer_id(client):
+    user = mock_authenticated_user()
+    user["verification_status"] = "demo_verified"
+
+    matching_result = {
+        "matches": [
+            {
+                "offer_id": 55,
+                "road_route_status": "accepted",
+                "road_route_verified": True,
+                "detour_within_limit": True,
+                "passenger_detour_within_limit": True,
+            }
+        ],
+        "verified_match_count": 1,
+        "rejected_match_count": 0,
+        "pending_verification_count": 0,
+        "message": "One compatible offer found.",
+    }
+
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value="user_test123",
+        ),
+        patch(
+            "app.get_user_by_clerk_id",
+            return_value=user,
+        ),
+        patch(
+            "app.find_matching_offers_for_request",
+            return_value=matching_result,
+        ),
+        patch("app.create_ride_booking") as mock_create,
+    ):
+        response = client.post(
+            "/api/ride-requests/321/bookings",
+            json={"offer_id": 56},
+        )
+
+    assert response.status_code == 409
+    mock_create.assert_not_called()
+
+
+def test_passenger_booking_creates_pending_booking_for_verified_offer(client):
+    user = mock_authenticated_user()
+    user["verification_status"] = "demo_verified"
+
+    matching_result = {
+        "matches": [
+            {
+                "offer_id": 55,
+                "road_route_status": "accepted",
+                "road_route_verified": True,
+                "detour_within_limit": True,
+                "passenger_detour_within_limit": True,
+            }
+        ],
+        "verified_match_count": 1,
+        "rejected_match_count": 0,
+        "pending_verification_count": 0,
+        "message": "One compatible offer found.",
+    }
+
+    booking = {
+        "id": 777,
+        "ride_request_id": 321,
+        "ride_offer_id": 55,
+        "passenger_count": 1,
+        "status": "pending",
+    }
+
+    with (
+        patch(
+            "app.get_authenticated_clerk_user_id",
+            return_value="user_test123",
+        ),
+        patch(
+            "app.get_user_by_clerk_id",
+            return_value=user,
+        ),
+        patch(
+            "app.find_matching_offers_for_request",
+            return_value=matching_result,
+        ) as mock_matches,
+        patch(
+            "app.create_ride_booking",
+            return_value=booking,
+        ) as mock_create,
+    ):
+        response = client.post(
+            "/api/ride-requests/321/bookings",
+            json={"offer_id": 55},
+        )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["booking_confirmed"] is False
+    assert data["booking"]["status"] == "pending"
+    mock_matches.assert_called_once()
+    mock_create.assert_called_once_with(
+        ride_request_id=321,
+        ride_offer_id=55,
+        passenger_id=42,
+    )
+
+
+# ------------------------------------------------------------------
+# Driver availability, live location, reviews and safety API coverage
+# ------------------------------------------------------------------
+
+def _authenticated_user_patches(user):
+    return (
+        patch("app.get_authenticated_clerk_user_id", return_value="user_test123"),
+        patch("app.get_user_by_clerk_id", return_value=user),
+    )
+
+def test_driver_availability_requires_verified_driver(client):
+    user = mock_authenticated_user()
+    with (
+        patch("app.get_authenticated_clerk_user_id", return_value="user_test123"),
+        patch("app.get_user_by_clerk_id", return_value=user),
+        patch("app.set_driver_availability") as mock_set,
+    ):
+        response = client.post("/api/driver/availability", json={"is_available": True})
+    assert response.status_code == 403
+    mock_set.assert_not_called()
+
+def test_verified_driver_can_set_availability(client):
+    user = mock_authenticated_user()
+    user["driver_verification_status"] = "demo_verified"
+    with (
+        patch("app.get_authenticated_clerk_user_id", return_value="user_test123"),
+        patch("app.get_user_by_clerk_id", return_value=user),
+        patch("app.set_driver_availability", return_value={"is_available": 1, "updated_at": None}) as mock_set,
+    ):
+        response = client.post("/api/driver/availability", json={"is_available": True})
+    assert response.status_code == 200
+    assert response.get_json()["is_available"] is True
+    mock_set.assert_called_once_with(42, True)
+
+def test_live_location_requires_verified_driver(client):
+    user = mock_authenticated_user()
+    with (
+        patch("app.get_authenticated_clerk_user_id", return_value="user_test123"),
+        patch("app.get_user_by_clerk_id", return_value=user),
+        patch("app.save_driver_live_location") as mock_save,
+    ):
+        response = client.post("/api/bookings/15/live-location", json={"latitude": 55.95, "longitude": -3.19})
+    assert response.status_code == 403
+    mock_save.assert_not_called()
+
+def test_verified_driver_can_share_live_location_for_active_trip(client):
+    user = mock_authenticated_user()
+    user["driver_verification_status"] = "demo_verified"
+    location = {"booking_id": 15, "latitude": 55.95, "longitude": -3.19, "accuracy_metres": 8.0}
+    with (
+        patch("app.get_authenticated_clerk_user_id", return_value="user_test123"),
+        patch("app.get_user_by_clerk_id", return_value=user),
+        patch("app.save_driver_live_location", return_value=location) as mock_save,
+    ):
+        response = client.post("/api/bookings/15/live-location", json={"latitude": 55.95, "longitude": -3.19, "accuracy_metres": 8})
+    assert response.status_code == 200
+    assert response.get_json()["location"]["booking_id"] == 15
+    mock_save.assert_called_once_with(15, 42, 55.95, -3.19, 8)
+
+def test_passenger_waits_for_driver_location_without_not_found_response(client):
+    user = mock_authenticated_user()
+
+    with (
+        patch("app.get_authenticated_clerk_user_id", return_value="user_test123"),
+        patch("app.get_user_by_clerk_id", return_value=user),
+        patch("app.get_booking_live_location", return_value=None) as mock_get,
+    ):
+        response = client.get("/api/bookings/15/live-location")
+
+    assert response.status_code == 200
+
+    assert response.get_json() == {
+        "success": True,
+        "location": None,
+        "message": "Waiting for the driver to share their live location.",
+    }
+
+    mock_get.assert_called_once_with(15, 42)
+
+def test_completed_trip_review_endpoint(client):
+    user = mock_authenticated_user()
+    review = {"id": 8, "booking_id": 15, "reviewee_id": 10, "rating": 5}
+    with (
+        patch("app.get_authenticated_clerk_user_id", return_value="user_test123"),
+        patch("app.get_user_by_clerk_id", return_value=user),
+        patch("app.create_ride_review", return_value=review) as mock_review,
+    ):
+        response = client.post("/api/bookings/15/reviews", json={"rating": 5, "comment": "Friendly and on time."})
+    assert response.status_code == 201
+    assert response.get_json()["review"]["rating"] == 5
+    mock_review.assert_called_once_with(15, 42, 5, "Friendly and on time.")
+
+def test_safety_report_endpoint_records_report_and_emergency_guidance(client):
+    user = mock_authenticated_user()
+    report = {"id": 4, "status": "received"}
+    with (
+        patch("app.get_authenticated_clerk_user_id", return_value="user_test123"),
+        patch("app.get_user_by_clerk_id", return_value=user),
+        patch("app.create_safety_report", return_value=report) as mock_report,
+    ):
+        response = client.post("/api/bookings/15/safety-reports", json={"category": "route_issue", "description": "The agreed pickup point changed."})
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["report"]["status"] == "received"
+    assert "999 or 112" in data["emergency_note"]
+    mock_report.assert_called_once_with(15, 42, "route_issue", "The agreed pickup point changed.")

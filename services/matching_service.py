@@ -19,6 +19,15 @@ from typing import Any
 MAX_GROUP_CANDIDATES = 10
 
 
+def _preferences_are_compatible(offer, ride_request):
+    """Apply the selected women-only and accessibility hard constraints."""
+    if bool(offer.get("women_only", False)) != bool(ride_request.get("women_only", False)):
+        return False
+    if ride_request.get("accessibility_required") and not offer.get("accessibility_supported"):
+        return False
+    return True
+
+
 def _retrieve_and_screen_matches(
     offer_id,
     driver_id,
@@ -37,6 +46,10 @@ def _retrieve_and_screen_matches(
         travel_date=offer["travel_date"],
         exclude_passenger_id=driver_id,
     )
+    requests = [
+        item for item in requests
+        if _preferences_are_compatible(offer, item)
+    ]
 
     matches = evaluate_ride_offer(
         offer,
@@ -45,6 +58,12 @@ def _retrieve_and_screen_matches(
         dropoff_radius_km=dropoff_radius_km,
         departure_window_minutes=departure_window_minutes,
     )
+    requests_by_id = {item["id"]: item for item in requests}
+    for match in matches:
+        passenger = requests_by_id.get(match.get("request_id"), {})
+        match["passenger_name"] = passenger.get("passenger_name", "SmartRide student")
+        match["passenger_average_rating"] = passenger.get("passenger_average_rating", 0)
+        match["passenger_review_count"] = passenger.get("passenger_review_count", 0)
 
     return offer, requests, matches
 
@@ -310,6 +329,8 @@ def find_matching_offers_for_request(
     matches = []
 
     for offer in offers:
+        if not _preferences_are_compatible(offer, ride_request):
+            continue
 
         # Apply the existing matching algorithm to this driver offer
         # and the passenger's single saved request.
@@ -324,6 +345,10 @@ def find_matching_offers_for_request(
         match = potential_matches[0]
 
         # Reuse the existing road-verification helper.
+        passenger_detour_limit = int(
+            ride_request["max_detour_minutes"]
+        )
+
         if verify_road_routes:
             verification_matches = [match]
 
@@ -341,10 +366,43 @@ def find_matching_offers_for_request(
             else:
                 match = verification_matches[0]
 
+            match["passenger_max_detour_minutes"] = (
+                passenger_detour_limit
+            )
+
+            if match.get("road_route_status") == "accepted":
+                additional_time = float(
+                    match.get("additional_travel_time_minutes", 0)
+                )
+                passenger_detour_ok = (
+                    additional_time <= passenger_detour_limit
+                )
+                match["passenger_detour_within_limit"] = (
+                    passenger_detour_ok
+                )
+
+                if not passenger_detour_ok:
+                    match.update({
+                        "road_route_status": "rejected",
+                        "status": "rejected_passenger_detour",
+                        "explanation": (
+                            f"The additional journey time is "
+                            f"{additional_time:.1f} minutes, exceeding "
+                            f"your {passenger_detour_limit}-minute "
+                            f"maximum."
+                        ),
+                    })
+            else:
+                match["passenger_detour_within_limit"] = None
+
         else:
             match.update({
                 "road_route_verified": False,
                 "road_route_status": "not_checked",
+                "passenger_max_detour_minutes": (
+                    passenger_detour_limit
+                ),
+                "passenger_detour_within_limit": None,
                 "requires_road_route_verification": True,
                 "explanation": (
                     "The offer passed approximate matching. "
@@ -358,6 +416,11 @@ def find_matching_offers_for_request(
             "driver_id": offer["driver_id"],
             "driver_name": offer.get("driver_name"),
             "driver_university": offer.get("driver_university"),
+            "driver_is_available": bool(offer.get("driver_is_available", False)),
+            "driver_average_rating": offer.get("driver_average_rating", 0),
+            "driver_review_count": offer.get("driver_review_count", 0),
+            "women_only": bool(offer.get("women_only", False)),
+            "accessibility_supported": bool(offer.get("accessibility_supported", False)),
 
             "offer_origin_address": offer["origin_address"],
             "offer_destination_address": offer["destination_address"],

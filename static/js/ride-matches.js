@@ -489,7 +489,7 @@
 
             if (routeSummary) {
                 routeSummary.textContent =
-                    "Approximate straight-line driver route — road routing unavailable.";
+                    "Approximate straight-line driver route. Road routing is unavailable.";
             }
         }
 
@@ -528,7 +528,7 @@
                     icon: createLocationIcon("pickup")
                 })
                     .bindPopup(`
-                        <strong>Passenger ${passengerNumber} — Pickup</strong>
+                        <strong>Passenger ${passengerNumber}: Pickup</strong>
                         <br>
                         ${escapeHtml(
                             match.pickup_address || "Pickup location"
@@ -554,7 +554,7 @@
                     icon: createLocationIcon("dropoff")
                 })
                     .bindPopup(`
-                        <strong>Passenger ${passengerNumber} — Drop-off</strong>
+                        <strong>Passenger ${passengerNumber}: Drop-off</strong>
                         <br>
                         ${escapeHtml(
                             match.dropoff_address || "Drop-off location"
@@ -831,6 +831,16 @@
         details.className = "match-details";
 
         details.append(
+            createDetail(
+                "Passenger",
+                match.passenger_name || "SmartRide student"
+            ),
+            createDetail(
+                "Passenger rating",
+                Number(match.passenger_review_count) > 0
+                    ? `${"★".repeat(Math.max(0, Math.min(5, Math.round(Number(match.passenger_average_rating) || 0))))}${"☆".repeat(5 - Math.max(0, Math.min(5, Math.round(Number(match.passenger_average_rating) || 0))))} ${Number(match.passenger_average_rating).toFixed(1)}/5 (${match.passenger_review_count} reviews)`
+                    : "New passenger"
+            ),
             createDetail(
                 "Passengers",
                 String(match.passenger_count ?? "Not available")

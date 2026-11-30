@@ -4000,3 +4000,11 @@ textarea {
         transition: none;
     }
 }
+
+
+/* Journey preference controls */
+.preference-fields { display: grid; gap: 12px; }
+.preference-option { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid #dfe8dc; border-radius: 12px; background: #fbfcf8; cursor: pointer; }
+.preference-option input { width: 18px; height: 18px; margin-top: 3px; accent-color: #16845f; flex: 0 0 auto; }
+.preference-option strong, .preference-option small { display: block; }
+.preference-option small { margin-top: 4px; color: #74817b; line-height: 1.5; font-weight: 400; }

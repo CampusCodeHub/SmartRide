@@ -77,7 +77,7 @@
                     <div>
                         <span class="eyebrow">YOUR TRIP DETAILS</span>
                         <h2>Your journey details</h2>
-                        <p>Enter your preferred travel details below.</p>
+                        <p>Post the journey you need. You can then choose a compatible driver offer and request a seat.</p>
                     </div>
 
                     <span class="journey-heading-icon" aria-hidden="true">
@@ -195,6 +195,25 @@
                             <option value="4" {% if selected_passengers == '4' %}selected{% endif %}>4 people</option>
                             <option value="5" {% if selected_passengers == '5' %}selected{% endif %}>5 people</option>
                         </select>
+                    </div>
+
+                    <div class="journey-field full-width preference-fields">
+                        <label class="preference-option">
+                            <input type="checkbox" name="women_only" value="1"
+                                {% if form_data and form_data.get('women_only') %}checked{% endif %}>
+                            <span>
+                                <strong>Women-only ride preference</strong>
+                                <small>Only match with offers that select the same option. This is self-declared and is not identity-verified.</small>
+                            </span>
+                        </label>
+                        <label class="preference-option">
+                            <input type="checkbox" name="accessibility_required" value="1"
+                                {% if form_data and form_data.get('accessibility_required') %}checked{% endif %}>
+                            <span>
+                                <strong>Step-free or accessible vehicle needed</strong>
+                                <small>Only show drivers who mark their vehicle as able to support this request.</small>
+                            </span>
+                        </label>
                     </div>
 
                 </div>

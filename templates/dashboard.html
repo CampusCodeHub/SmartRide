@@ -19,6 +19,12 @@
         href="{{ url_for('static', filename='css/style.css') }}"
     >
 
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        crossorigin=""
+    >
+
     <!-- Clerk authentication -->
     <script
         defer
@@ -653,6 +659,39 @@
                margin-top: 15px;
             }
         }
+
+        .smart-feature-panel {
+            padding: 24px;
+            border: 1px solid #e3ebe4;
+            border-radius: 18px;
+            background: #fff;
+        }
+        .smart-feature-panel h2 { margin: 6px 0 10px; }
+        .smart-feature-copy { color: #718087; line-height: 1.65; max-width: 760px; }
+        .availability-row { display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin-top:16px; }
+        .availability-toggle { display:flex; align-items:center; gap:10px; font-weight:750; color:#17252c; }
+        .availability-toggle input { width:20px; height:20px; accent-color:#16845f; }
+        .feature-status { color:#62736d; font-size:.9rem; margin:10px 0 0; }
+        .feature-card-list { display:grid; gap:14px; margin-top:14px; }
+        .feature-trip-card { padding:18px; border:1px solid #e0e8dc; border-radius:14px; background:#fbfcf8; }
+        .feature-trip-card h3 { margin:0 0 8px; color:#17252c; font-family:'Space Grotesk',sans-serif; }
+        .feature-trip-card p { color:#5f706d; line-height:1.6; }
+        .feature-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
+        .feature-actions button { border:0; border-radius:9px; padding:10px 14px; font:inherit; font-weight:700; cursor:pointer; }
+        .feature-actions .primary { background:#b7f36b; color:#17252c; }
+        .feature-actions .secondary { background:#eaf1e8; color:#315b3f; }
+        .feature-actions .danger { background:#f2e8e6; color:#963e35; }
+        .feature-stat { font-size:2rem; font-weight:800; color:#18835e; font-family:'Space Grotesk',sans-serif; }
+        .feature-list-item { padding:13px 0; border-bottom:1px solid #e7ece5; color:#43544f; }
+        .feature-list-item:last-child { border-bottom:0; }
+        #smart-ride-live-map, #driver-live-map { width:100%; height:340px; margin-top:14px; border-radius:14px; }
+        .feature-muted { color:#7d8985; font-size:.85rem; }
+        .preference-fields { display:grid; gap:12px; }
+        .preference-option { display:flex; align-items:flex-start; gap:12px; padding:14px; border:1px solid #dfe8dc; border-radius:12px; background:#fbfcf8; cursor:pointer; }
+        .preference-option input { width:18px; height:18px; margin-top:3px; accent-color:#16845f; flex:0 0 auto; }
+        .preference-option strong, .preference-option small { display:block; }
+        .preference-option small { margin-top:4px; color:#74817b; line-height:1.5; font-weight:400; }
+        @media(max-width:600px) { #smart-ride-live-map, #driver-live-map { height:280px; } .feature-actions { flex-direction:column; } .feature-actions button { width:100%; } }
     </style>
 </head>
 
@@ -726,6 +765,70 @@
                 <strong>{{ offer_count }}</strong>
             </article>
 
+        </section>
+
+        {% if user.driver_verification_status == 'demo_verified' %}
+        <section class="dashboard-section smart-feature-panel" id="driver-availability-panel">
+            <span class="eyebrow">DRIVER STATUS</span>
+            <h2>Available for student ride requests</h2>
+            <p class="smart-feature-copy">Turn this on when you are ready to receive booking requests for your published rides. This is availability for scheduled carpool journeys, not an automatic taxi dispatch service.</p>
+            <div class="availability-row">
+                <label class="availability-toggle">
+                    <input type="checkbox" id="driver-availability-toggle"
+                        {% if driver_availability and driver_availability.is_available %}checked{% endif %}>
+                    I'm available now
+                </label>
+                <span id="driver-availability-label" class="dashboard-status">
+                    {% if driver_availability and driver_availability.is_available %}Available{% else %}Offline{% endif %}
+                </span>
+            </div>
+            <p id="driver-availability-message" class="feature-status" role="status" aria-live="polite">Your availability is visible with compatible ride offers.</p>
+        </section>
+
+        <section class="dashboard-section smart-feature-panel" id="driver-active-trips-panel">
+            <span class="eyebrow">CONFIRMED JOURNEYS</span>
+            <h2>My confirmed trips</h2>
+            <p class="smart-feature-copy">Start a confirmed journey when you set off. You can share your live location with the passenger, see your own position on the map and stop sharing at any time. Location sharing needs your browser permission.</p>
+            <div id="driver-confirmed-trip-list" class="feature-card-list">
+                <div class="dashboard-empty">Loading confirmed trips...</div>
+            </div>
+            <div id="driver-live-map" hidden aria-label="Map showing your current location during an active trip"></div>
+            <p id="driver-live-location-status" class="feature-status" role="status" aria-live="polite"></p>
+        </section>
+        {% endif %}
+
+        <section class="dashboard-section smart-feature-panel" id="smartpoints-panel">
+            <span class="eyebrow">SMARTPOINTS</span>
+            <h2>Your journey rewards</h2>
+            <div id="smartpoints-balance" class="feature-stat">…</div>
+            <p class="feature-muted">Points are added to both participants after a driver marks a confirmed trip as completed. This is a demo rewards ledger with no cash value.</p>
+            <div id="smartpoints-history" class="feature-card-list"></div>
+        </section>
+
+        <section class="dashboard-section smart-feature-panel" id="notifications-panel">
+            <span class="eyebrow">UPDATES</span>
+            <h2>Notifications</h2>
+            <div id="smart-notifications-list" class="feature-card-list">
+                <div class="dashboard-empty">Loading your updates...</div>
+            </div>
+        </section>
+
+        <section class="dashboard-section smart-feature-panel" id="reviews-panel">
+            <span class="eyebrow">COMMUNITY REVIEWS</span>
+            <h2>Feedback about your journeys</h2>
+            <p id="reviews-summary" class="smart-feature-copy">Loading your reviews...</p>
+            <div id="received-reviews-list" class="feature-card-list"></div>
+        </section>
+
+        <section class="dashboard-section smart-feature-panel" id="passenger-live-trips-panel">
+            <span class="eyebrow">LIVE JOURNEY</span>
+            <h2>Track a confirmed trip</h2>
+            <p class="smart-feature-copy">When your driver starts the journey and shares their location, you can follow their latest position here. Location sharing is optional and stops when the trip is completed.</p>
+            <div id="passenger-live-trip-list" class="feature-card-list">
+                <div class="dashboard-empty">Checking your active bookings...</div>
+            </div>
+            <div id="smart-ride-live-map" hidden aria-label="Map showing the shared driver location"></div>
+            <p id="live-location-status" class="feature-status" role="status" aria-live="polite"></p>
         </section>
 
         <!-- RIDE REQUESTS -->
@@ -804,6 +907,25 @@
 
                             </div>
 
+                            {% if ride.status in ['open', 'booking_pending', 'booked'] %}
+                                <div class="dashboard-item-actions">
+                                    {% if ride.status == 'open' %}
+                                        <a
+                                            class="button button-primary"
+                                            href="{{ url_for('ride_request_match_page', request_id=ride.id) }}">
+                                            Find driver offers →
+                                        </a>
+                                    {% endif %}
+
+                                    <button
+                                        type="button"
+                                        class="payment-action-button failure"
+                                        data-cancel-request-id="{{ ride.id }}">
+                                        Cancel ride request
+                                    </button>
+                                </div>
+                            {% endif %}
+
                         </article>
 
                     {% endfor %}
@@ -821,6 +943,61 @@
 
             {% endif %}
         </section>
+
+
+<!-- =====================================
+     BOOKING MANAGEMENT
+====================================== -->
+
+<section
+    class="dashboard-section"
+    id="booking-management-section">
+
+    <span class="eyebrow">RIDE CONFIRMATIONS</span>
+    <h2>My bookings</h2>
+
+    <p class="payment-section-intro">
+        Track booking requests, confirmed journeys and cancellations.
+    </p>
+
+    <p
+        id="booking-management-message"
+        class="payment-status-message"
+        role="status"
+        aria-live="polite">
+        Loading your bookings...
+    </p>
+
+    <div
+        id="passenger-bookings-list"
+        class="dashboard-list">
+    </div>
+
+    {% if user.driver_verification_status == 'demo_verified' %}
+
+        <div class="payment-adjustment-subsection">
+            <h2>Booking requests for my rides</h2>
+
+            <p class="payment-section-intro">
+                Review passenger requests and accept or reject them.
+            </p>
+
+            <div
+                id="driver-booking-requests-list"
+                class="dashboard-list">
+            </div>
+        </div>
+
+    {% else %}
+
+        <div class="dashboard-empty">
+            Complete driver verification to manage passenger booking requests.
+        </div>
+
+    {% endif %}
+
+</section>
+
 
         <!-- =====================================
              PASSENGER COST SHARING AND PAYMENTS
@@ -937,7 +1114,7 @@
 </div>
 
             <div class="payment-demo-notice">
-                <strong>Academic prototype — simulated payments only</strong>
+                <strong>Academic prototype: simulated payments only</strong>
                 These records demonstrate SmartRide's cost-sharing
                 functionality. No real payment is collected, no bank
                 account is charged and no card information is required.
@@ -1021,6 +1198,8 @@
 
                             </div>
 
+
+
                             <!-- Open matching page for this saved offer -->
 
                             <div class="dashboard-item-actions">
@@ -1030,6 +1209,19 @@
                                     Find Matches →
                                 </a>
                             </div>
+
+
+{% if offer.status == 'open' %}
+    <div class="dashboard-item-actions">
+        <button
+            type="button"
+            class="payment-action-button failure"
+            data-cancel-offer-id="{{ offer.id }}">
+            Cancel ride offer
+        </button>
+    </div>
+{% endif %}
+
 
                         </article>
 
@@ -2101,5 +2293,510 @@ document.addEventListener(
     })();
     </script>
 
+
+<script>
+(() => {
+    "use strict";
+
+    const passengerList = document.getElementById(
+        "passenger-bookings-list"
+    );
+
+    const driverList = document.getElementById(
+        "driver-booking-requests-list"
+    );
+
+    const message = document.getElementById(
+        "booking-management-message"
+    );
+
+    if (!passengerList || !message) return;
+
+    function showMessage(text, type = "") {
+        message.textContent = text;
+        message.className =
+            `payment-status-message ${type}`.trim();
+    }
+
+    async function getToken() {
+        if (!window.Clerk) {
+            throw new Error("Clerk authentication is unavailable.");
+        }
+
+        await window.Clerk.load();
+
+        if (!window.Clerk.session) {
+            throw new Error("Please sign in to manage your bookings.");
+        }
+
+        const token = await window.Clerk.session.getToken();
+
+        if (!token) {
+            throw new Error("Your session could not be verified.");
+        }
+
+        return token;
+    }
+
+    async function apiRequest(path, method = "GET", body = null) {
+        const token = await getToken();
+
+        const options = {
+            method,
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: "application/json"
+            },
+            credentials: "same-origin"
+        };
+
+        if (body !== null) {
+            options.headers["Content-Type"] = "application/json";
+            options.body = JSON.stringify(body);
+        }
+
+        const response = await fetch(path, options);
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(
+                data.error || "The requested operation failed."
+            );
+        }
+
+        return data;
+    }
+
+    function element(tag, className, text) {
+        const node = document.createElement(tag);
+
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+
+        return node;
+    }
+
+    function addMeta(container, text) {
+        container.appendChild(
+            element("span", "", text)
+        );
+    }
+
+    function formatDate(value) {
+        if (!value) return "Date unavailable";
+
+        const date = new Date(`${value}T00:00:00`);
+
+        if (Number.isNaN(date.getTime())) {
+            return String(value);
+        }
+
+        return new Intl.DateTimeFormat("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric"
+        }).format(date);
+    }
+
+    function formatTime(value) {
+        if (!value) return "Time unavailable";
+
+        const match = String(value).match(/^(\d{2}):(\d{2})/);
+
+        return match
+            ? `${match[1]}:${match[2]}`
+            : String(value);
+    }
+
+    function createBookingCard(booking) {
+        const card = element("article", "dashboard-item");
+
+        const top = element("div", "dashboard-item-top");
+
+        top.append(
+            element("span", "dashboard-item-label",
+                `Booking #${booking.id}`),
+            element("span", "dashboard-status", booking.status)
+        );
+
+        const route = element("div", "payment-route");
+
+        const journey = element("strong", "", "Your journey: ");
+
+        route.append(
+            journey,
+            document.createTextNode(
+                `${booking.passenger_origin_address || "Pickup unavailable"} → ` +
+                `${booking.passenger_destination_address || "Destination unavailable"}`
+            )
+        );
+
+        const driverRoute = element("p", "payment-route");
+
+        driverRoute.textContent =
+            `Driver route: ${booking.driver_origin_address || "Unavailable"} → ` +
+            `${booking.driver_destination_address || "Unavailable"}`;
+
+        const meta = element("div", "payment-meta");
+
+        addMeta(meta, `Driver: ${booking.driver_name || "SmartRide driver"}`);
+        addMeta(meta, formatDate(booking.travel_date));
+        addMeta(meta, formatTime(booking.departure_time));
+        addMeta(meta, `${booking.passenger_count} seat(s)`);
+
+        const actions = element("div", "payment-actions");
+
+        if (["pending", "confirmed"].includes(booking.status)) {
+            const cancel = element(
+                "button",
+                "payment-action-button failure",
+                "Cancel booking"
+            );
+
+            cancel.type = "button";
+            cancel.dataset.cancelBookingId = booking.id;
+
+            actions.appendChild(cancel);
+        }
+
+        const statusDescription = {
+            pending: "Waiting for the driver to respond.",
+            confirmed: "Your booking is confirmed and seats are reserved.",
+            rejected: "The driver rejected this booking.",
+            cancelled: "This booking has been cancelled."
+        };
+
+        card.append(
+            top,
+            route,
+            driverRoute,
+            meta,
+            element(
+                "p",
+                "payment-fee-explanation",
+                statusDescription[booking.status] ||
+                "Booking status: " + booking.status
+            )
+        );
+
+        if (actions.childElementCount) {
+            card.appendChild(actions);
+        }
+
+        return card;
+    }
+
+    function renderPassengerBookings(bookings) {
+        passengerList.replaceChildren();
+
+        if (!bookings.length) {
+            passengerList.appendChild(
+                element(
+                    "div",
+                    "dashboard-empty",
+                    "You haven't submitted any booking requests yet."
+                )
+            );
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        bookings.forEach(booking => {
+            fragment.appendChild(createBookingCard(booking));
+        });
+
+        passengerList.appendChild(fragment);
+    }
+
+    function createDriverBookingCard(booking) {
+        const card = element("article", "dashboard-item");
+
+        const top = element("div", "dashboard-item-top");
+
+        top.append(
+            element(
+                "span",
+                "dashboard-item-label",
+                `Booking #${booking.id}`
+            ),
+            element(
+                "span",
+                "dashboard-status",
+                "Pending"
+            )
+        );
+
+        const passenger = element(
+            "h3",
+            "",
+            booking.passenger_name || "SmartRide student"
+        );
+
+        const university = element(
+            "p",
+            "payment-route",
+            booking.passenger_university || "University unavailable"
+        );
+
+        const route = element("p", "payment-route");
+
+        route.textContent =
+            `${booking.passenger_origin_address} → ` +
+            `${booking.passenger_destination_address}`;
+
+        const meta = element("div", "payment-meta");
+
+        addMeta(meta, formatDate(booking.travel_date));
+        addMeta(meta, formatTime(booking.departure_time));
+        addMeta(meta, `${booking.passenger_count} requested seat(s)`);
+        addMeta(
+            meta,
+            `${booking.available_seats - booking.reserved_seats} seat(s) currently free`
+        );
+
+        const actions = element("div", "payment-actions");
+
+        const accept = element(
+            "button",
+            "payment-action-button success",
+            "Accept booking"
+        );
+
+        accept.type = "button";
+        accept.dataset.bookingAction = "accept";
+        accept.dataset.bookingId = booking.id;
+
+        const reject = element(
+            "button",
+            "payment-action-button failure",
+            "Reject booking"
+        );
+
+        reject.type = "button";
+        reject.dataset.bookingAction = "reject";
+        reject.dataset.bookingId = booking.id;
+
+        actions.append(accept, reject);
+
+        card.append(
+            top,
+            passenger,
+            university,
+            route,
+            meta,
+            actions
+        );
+
+        return card;
+    }
+
+    function renderDriverRequests(bookings) {
+        if (!driverList) return;
+
+        driverList.replaceChildren();
+
+        if (!bookings.length) {
+            driverList.appendChild(
+                element(
+                    "div",
+                    "dashboard-empty",
+                    "You don't have any pending booking requests."
+                )
+            );
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        bookings.forEach(booking => {
+            fragment.appendChild(createDriverBookingCard(booking));
+        });
+
+        driverList.appendChild(fragment);
+    }
+
+    async function loadPassengerBookings() {
+        showMessage("Loading your booking history...");
+
+        try {
+            const data = await apiRequest("/api/my-bookings");
+
+            if (!Array.isArray(data.bookings)) {
+                throw new Error("Unexpected booking response.");
+            }
+
+            renderPassengerBookings(data.bookings);
+
+            showMessage(
+                `${data.booking_count ?? data.bookings.length} booking record(s) loaded.`,
+                "success"
+            );
+
+        } catch (error) {
+            console.error("Passenger booking retrieval failed:", error);
+
+            passengerList.replaceChildren();
+
+            showMessage(error.message, "error");
+        }
+    }
+
+    async function loadDriverRequests() {
+        if (!driverList) return;
+
+        driverList.replaceChildren(
+            element("div", "dashboard-empty", "Loading requests...")
+        );
+
+        try {
+            const data = await apiRequest("/api/my-booking-requests");
+
+            if (!Array.isArray(data.bookings)) {
+                throw new Error("Unexpected driver booking response.");
+            }
+
+            renderDriverRequests(data.bookings);
+
+        } catch (error) {
+            console.error("Driver booking retrieval failed:", error);
+
+            driverList.replaceChildren(
+                element("div", "dashboard-empty", error.message)
+            );
+        }
+    }
+
+    function askCancellationReason(type) {
+        const reason = window.prompt(
+            `Why are you cancelling this ${type}?`
+        );
+
+        if (reason === null) return null;
+
+        const cleaned = reason.trim();
+
+        if (!cleaned || cleaned.length > 500) {
+            showMessage(
+                "Please enter a reason between 1 and 500 characters.",
+                "error"
+            );
+            return null;
+        }
+
+        if (!window.confirm(
+            `Are you sure you want to cancel this ${type}?`
+        )) {
+            return null;
+        }
+
+        return cleaned;
+    }
+
+    async function performCancellation(path, type) {
+        const reason = askCancellationReason(type);
+
+        if (reason === null) return;
+
+        showMessage(`Cancelling ${type}...`);
+
+        try {
+            const data = await apiRequest(
+                path,
+                "POST",
+                { reason }
+            );
+
+            showMessage(
+                data.message || `${type} cancelled successfully.`,
+                "success"
+            );
+
+            window.location.reload();
+
+        } catch (error) {
+            showMessage(error.message, "error");
+        }
+    }
+
+    async function handleBookingDecision(bookingId, action) {
+        const label = action === "accept" ? "accept" : "reject";
+
+        if (!window.confirm(
+            `Are you sure you want to ${label} booking #${bookingId}?`
+        )) {
+            return;
+        }
+
+        showMessage(
+            `${label === "accept" ? "Accepting" : "Rejecting"} booking...`
+        );
+
+        try {
+            const data = await apiRequest(
+                `/api/bookings/${encodeURIComponent(bookingId)}/${action}`,
+                "POST"
+            );
+
+            showMessage(
+                data.message || "Booking updated successfully.",
+                "success"
+            );
+
+            window.location.reload();
+
+        } catch (error) {
+            showMessage(error.message, "error");
+        }
+    }
+
+    // Booking decisions and all cancellation actions.
+    document.addEventListener("click", event => {
+        const target = event.target.closest("button");
+
+        if (!target) return;
+
+        if (target.dataset.bookingAction) {
+            handleBookingDecision(
+                target.dataset.bookingId,
+                target.dataset.bookingAction
+            );
+            return;
+        }
+
+        if (target.dataset.cancelBookingId) {
+            performCancellation(
+                `/api/bookings/${encodeURIComponent(target.dataset.cancelBookingId)}/cancel`,
+                "booking"
+            );
+            return;
+        }
+
+        if (target.dataset.cancelRequestId) {
+            performCancellation(
+                `/api/ride-requests/${encodeURIComponent(target.dataset.cancelRequestId)}/cancel`,
+                "ride request"
+            );
+            return;
+        }
+
+        if (target.dataset.cancelOfferId) {
+            performCancellation(
+                `/api/ride-offers/${encodeURIComponent(target.dataset.cancelOfferId)}/cancel`,
+                "ride offer"
+            );
+        }
+    });
+
+  document.addEventListener("DOMContentLoaded", () => {
+  loadPassengerBookings();
+  loadDriverRequests();
+});
+})();
+</script>
+
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="{{ url_for('static', filename='js/trip-engagement.js') }}"></script>
 </body>
 </html>

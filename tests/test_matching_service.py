@@ -130,3 +130,172 @@ def test_returns_empty_when_no_requests_exist(monkeypatch):
     result = matching_service.find_matches_for_offer(1, 10)
 
     assert result == []
+
+
+def passenger_offer():
+    offer = sample_offer()
+    offer.update({
+        "origin_address": "Merchiston Campus",
+        "destination_address": "Leith",
+        "remaining_seats": 3,
+        "reserved_seats": 0,
+        "driver_name": "Test Driver",
+        "driver_university": "Edinburgh Napier University",
+    })
+    return offer
+
+
+def passenger_request(max_detour=10):
+    request = sample_request()
+    request.update({
+        "origin_address": "Merchiston Campus",
+        "destination_address": "Leith",
+        "max_detour_minutes": max_detour,
+    })
+    return request
+
+
+def test_passenger_offer_search_returns_road_verified_offer(monkeypatch):
+    offer = passenger_offer()
+    request = passenger_request(max_detour=10)
+
+    monkeypatch.setattr(
+        matching_service,
+        "get_user_ride_request_for_matching",
+        lambda ride_request_id, passenger_id: request,
+    )
+    monkeypatch.setattr(
+        matching_service,
+        "get_open_ride_offers_for_matching",
+        lambda travel_date, exclude_driver_id: [offer],
+    )
+
+    def fake_verify(current_offer, matches):
+        matches[0].update({
+            "road_route_verified": True,
+            "road_route_status": "accepted",
+            "detour_within_limit": True,
+            "additional_travel_time_minutes": 4.0,
+            "maximum_detour_minutes": 10,
+        })
+        return matches
+
+    monkeypatch.setattr(
+        matching_service,
+        "_verify_individual_matches",
+        fake_verify,
+    )
+
+    result = matching_service.find_matching_offers_for_request(20, 25)
+
+    assert result["match_count"] == 1
+    assert result["verified_match_count"] == 1
+    assert result["matches"][0]["offer_id"] == 1
+    assert result["matches"][0]["passenger_detour_within_limit"] is True
+    assert result["matches"][0]["passenger_max_detour_minutes"] == 10
+
+
+def test_passenger_offer_search_rejects_offer_over_passenger_detour_limit(
+    monkeypatch,
+):
+    offer = passenger_offer()
+    request = passenger_request(max_detour=3)
+
+    monkeypatch.setattr(
+        matching_service,
+        "get_user_ride_request_for_matching",
+        lambda ride_request_id, passenger_id: request,
+    )
+    monkeypatch.setattr(
+        matching_service,
+        "get_open_ride_offers_for_matching",
+        lambda travel_date, exclude_driver_id: [offer],
+    )
+
+    def fake_verify(current_offer, matches):
+        matches[0].update({
+            "road_route_verified": True,
+            "road_route_status": "accepted",
+            "detour_within_limit": True,
+            "additional_travel_time_minutes": 4.0,
+            "maximum_detour_minutes": 10,
+        })
+        return matches
+
+    monkeypatch.setattr(
+        matching_service,
+        "_verify_individual_matches",
+        fake_verify,
+    )
+
+    result = matching_service.find_matching_offers_for_request(20, 25)
+
+    assert result["match_count"] == 1
+    assert result["verified_match_count"] == 0
+    assert result["matches"][0]["road_route_status"] == "rejected"
+    assert result["matches"][0]["status"] == "rejected_passenger_detour"
+    assert result["matches"][0]["detour_within_limit"] is True
+    assert result["matches"][0]["passenger_detour_within_limit"] is False
+
+
+def test_passenger_offer_search_can_skip_route_verification(monkeypatch):
+    offer = passenger_offer()
+    request = passenger_request()
+
+    monkeypatch.setattr(
+        matching_service,
+        "get_user_ride_request_for_matching",
+        lambda ride_request_id, passenger_id: request,
+    )
+    monkeypatch.setattr(
+        matching_service,
+        "get_open_ride_offers_for_matching",
+        lambda travel_date, exclude_driver_id: [offer],
+    )
+
+    def unexpected_verification(*args, **kwargs):
+        raise AssertionError("Road verification should not run.")
+
+    monkeypatch.setattr(
+        matching_service,
+        "_verify_individual_matches",
+        unexpected_verification,
+    )
+
+    result = matching_service.find_matching_offers_for_request(
+        20,
+        25,
+        verify_road_routes=False,
+    )
+
+    assert result["verified_match_count"] == 0
+    assert result["pending_verification_count"] == 1
+    assert result["matches"][0]["road_route_status"] == "not_checked"
+    assert result["matches"][0]["passenger_detour_within_limit"] is None
+
+
+def test_women_only_preference_requires_both_sides_to_opt_in():
+    offer = {"women_only": True, "accessibility_supported": False}
+    request = {"women_only": False, "accessibility_required": False}
+
+    assert matching_service._preferences_are_compatible(offer, request) is False
+
+    request["women_only"] = True
+    assert matching_service._preferences_are_compatible(offer, request) is True
+
+
+def test_accessibility_requirement_excludes_unsupported_vehicle():
+    offer = {"women_only": False, "accessibility_supported": False}
+    request = {"women_only": False, "accessibility_required": True}
+
+    assert matching_service._preferences_are_compatible(offer, request) is False
+
+    offer["accessibility_supported"] = True
+    assert matching_service._preferences_are_compatible(offer, request) is True
+
+
+def test_default_preferences_do_not_exclude_standard_journeys():
+    offer = {}
+    request = {}
+
+    assert matching_service._preferences_are_compatible(offer, request) is True

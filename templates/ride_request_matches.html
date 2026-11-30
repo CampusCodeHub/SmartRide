@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Find road-verified driver offers for your SmartRide journey.">
+    <meta name="theme-color" content="#101a20">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+    <script
+        defer
+        crossorigin="anonymous"
+        data-clerk-publishable-key="{{ clerk_publishable_key }}"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
+    </script>
+    <script defer src="{{ url_for('static', filename='js/ride-request-matches.js') }}"></script>
+
+    <title>Find Driver Offers | SmartRide</title>
+
+    <style>
+        body.request-matches-page {
+            background: #f3f4ec;
+            color: #101a20;
+        }
+
+        .request-matches-main {
+            width: min(1080px, 92%);
+            margin: 46px auto 90px;
+        }
+
+        .request-matches-heading {
+            margin-bottom: 28px;
+        }
+
+        .request-matches-heading h1 {
+            margin: 10px 0;
+            font-family: "Space Grotesk", sans-serif;
+            font-size: clamp(2rem, 4vw, 3rem);
+            letter-spacing: -0.055em;
+        }
+
+        .request-matches-heading p {
+            max-width: 720px;
+            color: #718087;
+            line-height: 1.7;
+        }
+
+        .request-matches-panel {
+            padding: clamp(20px, 4vw, 36px);
+            background: #fff;
+            border: 1px solid #e3e8df;
+            border-radius: 24px;
+            box-shadow: 0 15px 45px rgba(16, 26, 32, 0.06);
+        }
+
+        .request-matches-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 14px;
+            margin-bottom: 18px;
+        }
+
+        .request-matches-toolbar h2 {
+            margin: 0;
+            font-family: "Space Grotesk", sans-serif;
+            font-size: 1.45rem;
+        }
+
+        .request-matches-refresh {
+            min-height: 44px;
+            padding: 10px 16px;
+            border: 1px solid #dce6d7;
+            border-radius: 11px;
+            background: #edf5e7;
+            color: #254b37;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .request-matches-refresh:disabled,
+        .request-book-button:disabled {
+            opacity: .6;
+            cursor: wait;
+        }
+
+        .request-matches-status {
+            margin: 14px 0 22px;
+            color: #527064;
+            line-height: 1.6;
+        }
+
+        .request-matches-status.error {
+            color: #a83228;
+        }
+
+        .request-matches-status.success {
+            color: #16805b;
+        }
+
+        .request-match-list {
+            display: grid;
+            gap: 16px;
+        }
+
+        .request-match-card {
+            padding: 22px;
+            border: 1px solid #e0e8dc;
+            border-radius: 18px;
+            background: #fbfcf8;
+        }
+
+        .request-match-top {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .request-match-top h3 {
+            margin: 0;
+            font-family: "Space Grotesk", sans-serif;
+            font-size: 1.2rem;
+        }
+
+        .request-match-status {
+            display: inline-flex;
+            align-items: center;
+            padding: 6px 11px;
+            border-radius: 999px;
+            background: #edf2e8;
+            color: #536253;
+            font-size: .78rem;
+            font-weight: 800;
+        }
+
+        .request-match-status.verified {
+            background: #e2f5e9;
+            color: #167344;
+        }
+
+        .request-match-status.rejected {
+            background: #fae9e6;
+            color: #a13b30;
+        }
+
+        .request-match-route {
+            margin: 12px 0;
+            color: #25343a;
+            font-weight: 650;
+            line-height: 1.65;
+        }
+
+        .request-match-driver-meta {
+            margin: 0 0 14px;
+            color: #77858a;
+            font-size: .9rem;
+        }
+
+        .request-match-metrics {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+            gap: 10px;
+            margin: 16px 0;
+        }
+
+        .request-match-metric {
+            padding: 12px 14px;
+            border-radius: 12px;
+            background: #f0f3eb;
+        }
+
+        .request-match-metric span {
+            display: block;
+            margin-bottom: 4px;
+            color: #7a8982;
+            font-size: .68rem;
+            font-weight: 800;
+            letter-spacing: .06em;
+            text-transform: uppercase;
+        }
+
+        .request-match-metric strong {
+            color: #18282e;
+            font-size: .98rem;
+        }
+
+        .request-match-explanation {
+            margin: 12px 0 0;
+            color: #6e7e7a;
+            font-size: .9rem;
+            line-height: 1.6;
+        }
+
+        .request-match-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 18px;
+        }
+
+        .request-book-button {
+            min-height: 46px;
+            padding: 11px 18px;
+            border: 0;
+            border-radius: 11px;
+            background: #b7f36b;
+            color: #101a20;
+            font: inherit;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        .request-book-button:hover:not(:disabled) {
+            background: #a9e85a;
+        }
+
+        .request-match-note {
+            margin-top: 22px;
+            padding: 16px 18px;
+            border: 1px solid #eadfbf;
+            border-radius: 14px;
+            background: #fff9eb;
+            color: #79591d;
+            font-size: .88rem;
+            line-height: 1.6;
+        }
+
+        .request-matches-footer {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            margin-top: 28px;
+            flex-wrap: wrap;
+        }
+
+        .request-matches-footer a {
+            color: #168b72;
+            font-weight: 750;
+        }
+
+        @media (max-width: 620px) {
+            .request-matches-main {
+                margin-top: 28px;
+            }
+
+            .request-match-card {
+                padding: 17px;
+            }
+
+            .request-match-actions,
+            .request-book-button {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+
+<body class="journey-page request-matches-page">
+
+    <header class="site-header journey-header">
+        <nav class="navbar" aria-label="Main navigation">
+            <a class="brand journey-brand" href="/" aria-label="SmartRide home">
+                <span class="brand-icon">S</span>
+                <span>smart<span class="brand-highlight">ride.</span></span>
+            </a>
+
+            <div class="nav-links">
+                <a href="{{ url_for('find_ride') }}">Find a ride</a>
+                <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
+                <a href="{{ url_for('dashboard') }}">Dashboard</a>
+            </div>
+
+            <a class="nav-button journey-home-button" href="/">
+                Home <span aria-hidden="true">↗</span>
+            </a>
+        </nav>
+    </header>
+
+    <main class="request-matches-main">
+        <section class="request-matches-heading">
+            <span class="eyebrow">PASSENGER MATCHING</span>
+            <h1>Find a ride that <span>fits your journey.</span></h1>
+            <p>
+                SmartRide checks open driver offers against your saved route,
+                travel date, departure time, available seats and both sides'
+                detour limits. Only road-verified offers can be booked.
+            </p>
+        </section>
+
+        <section
+            class="request-matches-panel"
+            id="passenger-offer-matches"
+            data-request-id="{{ request_id }}"
+            data-matches-url="{{ url_for('get_ride_request_matches', request_id=request_id) }}"
+            data-booking-url="{{ url_for('request_ride_booking', request_id=request_id) }}">
+
+            <div class="request-matches-toolbar">
+                <h2>Compatible driver offers</h2>
+                <button
+                    type="button"
+                    class="request-matches-refresh"
+                    id="refresh-driver-offers">
+                    ↻ Refresh offers
+                </button>
+            </div>
+
+            <p
+                class="request-matches-status"
+                id="driver-offers-status"
+                role="status"
+                aria-live="polite">
+                Checking compatible driver offers...
+            </p>
+
+            <div
+                class="request-match-list"
+                id="driver-offer-match-list"
+                aria-live="polite">
+            </div>
+
+            <div class="request-match-note">
+                <strong>Booking is not automatic.</strong>
+                Selecting an offer sends a pending booking request to the
+                driver. Your booking is confirmed only after the driver accepts.
+                SmartRide's payments are simulated in this academic prototype.
+            </div>
+        </section>
+
+        <div class="request-matches-footer">
+            <a href="{{ url_for('dashboard') }}">← Back to dashboard</a>
+            <a href="{{ url_for('find_ride') }}">Create another ride request</a>
+        </div>
+    </main>
+
+    <footer class="journey-footer">
+        <a class="brand journey-brand" href="/">
+            <span class="brand-icon">S</span>
+            <span>smart<span class="brand-highlight">ride.</span></span>
+        </a>
+        <p>Student journeys, made smarter.</p>
+        <span>SmartRide MSc project · Under development</span>
+    </footer>
+
+</body>
+</html>

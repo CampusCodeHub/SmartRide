@@ -107,7 +107,7 @@
                     <div>
                         <span class="eyebrow">YOUR DRIVE DETAILS</span>
                         <h2>Create a ride offer</h2>
-                        <p>Tell students about your planned journey.</p>
+                        <p>Share a route you already plan to drive and the spare seats in your car. Students can request to join, and you decide whether to accept.</p>
                     </div>
 
                     <span class="journey-heading-icon" aria-hidden="true">
@@ -325,6 +325,25 @@
                             Enter the estimated total cost of your entire journey in GBP (£), not the amount per passenger.
                         </span>
 
+                    </div>
+
+                    <div class="journey-field full-width preference-fields">
+                        <label class="preference-option">
+                            <input type="checkbox" name="women_only" value="1"
+                                {% if form_data and form_data.get('women_only') %}checked{% endif %}>
+                            <span>
+                                <strong>Offer a women-only journey</strong>
+                                <small>Only match requests that select the same option. This is self-declared and is not identity-verified.</small>
+                            </span>
+                        </label>
+                        <label class="preference-option">
+                            <input type="checkbox" name="accessibility_supported" value="1"
+                                {% if form_data and form_data.get('accessibility_supported') %}checked{% endif %}>
+                            <span>
+                                <strong>My vehicle can support step-free or accessibility needs</strong>
+                                <small>Passengers who need this support can find your offer.</small>
+                            </span>
+                        </label>
                     </div>
 
                 </div>

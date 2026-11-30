@@ -63,6 +63,8 @@ def test_create_ride_request_success(mock_database):
         "09:30",
         2,
         15,
+        0,
+        0,
     )
 
     connection.commit.assert_called_once()
@@ -425,6 +427,8 @@ def test_create_ride_offer_success(mock_database):
     15,
     None,
     "GBP",
+    0,
+    0,
 )
 
     connection.commit.assert_called_once()
@@ -492,3 +496,113 @@ def test_create_ride_offer_rejects_invalid_values(
     cursor.execute.assert_not_called()
     connection.commit.assert_not_called()
     connection.close.assert_not_called()
+
+
+def test_create_ride_request_saves_matching_preferences(mock_database):
+    connection, cursor = mock_database
+    create_ride_request(
+        passenger_id=1, origin="A", destination="B",
+        origin_latitude=55.95, origin_longitude=-3.19,
+        destination_latitude=55.90, destination_longitude=-3.10,
+        travel_date="2026-11-30", departure_time="10:00",
+        passenger_count=1, max_detour_minutes=10,
+        women_only=True, accessibility_required=True,
+    )
+    _, values = cursor.execute.call_args.args
+    assert values[-2:] == (1, 1)
+    connection.commit.assert_called_once()
+
+
+def test_create_ride_offer_saves_matching_preferences(mock_database):
+    connection, cursor = mock_database
+    create_ride_offer(
+        driver_id=42, origin="A", destination="B",
+        origin_latitude=55.95, origin_longitude=-3.19,
+        destination_latitude=55.90, destination_longitude=-3.10,
+        travel_date="2026-11-30", departure_time="10:00",
+        available_seats=3, max_detour_minutes=10,
+        women_only=True, accessibility_supported=True,
+    )
+    _, values = cursor.execute.call_args.args
+    assert values[-2:] == (1, 1)
+    connection.commit.assert_called_once()
+
+
+def test_get_user_smartpoints_uses_existing_legacy_column_names(mock_database):
+    from db import get_user_smartpoints
+
+    connection, cursor = mock_database
+    cursor.fetchone.return_value = {"balance": 20}
+    cursor.fetchall.return_value = [
+        {
+            "points": 10,
+            "reason": "trip_completed",
+            "description": "Trip completed",
+            "booking_id": 91,
+        }
+    ]
+
+    result = get_user_smartpoints(7)
+
+    assert result["balance"] == 20
+    assert result["transactions"][0]["points"] == 10
+
+    sql_statements = [call.args[0] for call in cursor.execute.call_args_list]
+    assert any("SUM(points_change)" in sql for sql in sql_statements)
+    assert any("transaction_type AS reason" in sql for sql in sql_statements)
+    assert any("COALESCE(ride_booking_id, booking_id)" in sql for sql in sql_statements)
+    assert not any("SUM(points)" in sql for sql in sql_statements)
+
+    connection.close.assert_called_once()
+
+
+def test_complete_booking_awards_smartpoints_using_compatible_schema(mock_database):
+    from db import complete_ride_booking
+
+    connection, cursor = mock_database
+    cursor.rowcount = 1
+    cursor.fetchone.side_effect = [
+        {"ride_request_id": 7, "ride_offer_id": 8},
+        {"id": 7, "passenger_id": 10, "status": "in_progress"},
+        {"id": 8, "driver_id": 20, "status": "open"},
+        {"id": 9, "status": "in_progress"},
+        {"active_count": 1},
+        {"id": 9, "status": "completed"},
+    ]
+
+    result = complete_ride_booking(booking_id=9, driver_id=20)
+
+    assert result["status"] == "completed"
+    sql_calls = [call.args[0] for call in cursor.execute.call_args_list]
+    point_awards = [sql for sql in sql_calls if "INSERT INTO smartpoints_transactions" in sql]
+
+    assert len(point_awards) == 2  # one award for the passenger and one for the driver
+    assert "ride_booking_id" in point_awards[0]
+    assert "points_change" in point_awards[0]
+    assert "transaction_type" in point_awards[0]
+    assert "points, reason" not in point_awards[0]
+
+    # The same parameterised INSERT executes for both driver and passenger.
+    insert_calls = [
+        call for call in cursor.execute.call_args_list
+        if "INSERT INTO smartpoints_transactions" in call.args[0]
+    ]
+    assert [call.args[1][:2] for call in insert_calls] == [(10, 9), (20, 9)]
+
+    connection.commit.assert_called_once()
+    connection.rollback.assert_not_called()
+
+def test_live_location_rejects_accuracy_worse_than_one_kilometre():
+    from db import save_driver_live_location
+
+    with patch("db.get_db_connection") as mock_connection:
+        with pytest.raises(ValueError, match="Location accuracy is too low"):
+            save_driver_live_location(
+                booking_id=1,
+                driver_id=20,
+                latitude=55.9533,
+                longitude=-3.1883,
+                accuracy_metres=5000,
+            )
+
+        mock_connection.assert_not_called()
