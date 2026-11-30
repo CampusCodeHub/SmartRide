@@ -489,7 +489,7 @@
 
             if (routeSummary) {
                 routeSummary.textContent =
-                    "Approximate straight-line driver route — road routing unavailable.";
+                    "Approximate straight-line driver route (road routing unavailable).";
             }
         }
 
@@ -528,7 +528,7 @@
                     icon: createLocationIcon("pickup")
                 })
                     .bindPopup(`
-                        <strong>Passenger ${passengerNumber} — Pickup</strong>
+                        <strong>Passenger ${passengerNumber}: Pickup</strong>
                         <br>
                         ${escapeHtml(
                             match.pickup_address || "Pickup location"
@@ -554,7 +554,7 @@
                     icon: createLocationIcon("dropoff")
                 })
                     .bindPopup(`
-                        <strong>Passenger ${passengerNumber} — Drop-off</strong>
+                        <strong>Passenger ${passengerNumber}: Drop-off</strong>
                         <br>
                         ${escapeHtml(
                             match.dropoff_address || "Drop-off location"

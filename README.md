@@ -630,7 +630,7 @@ Avoid committing secrets, virtual environments, generated files or unrelated cha
 
 GitHub: https://github.com/CampusCodeHub/SmartRide
 
-**SmartRide — MSc Computing Group Project**
+**SmartRide: MSc Computing Group Project**
 
 *Student journeys, made smarter.*
 
