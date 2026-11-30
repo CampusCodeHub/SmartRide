@@ -692,7 +692,121 @@
         .preference-option strong, .preference-option small { display:block; }
         .preference-option small { margin-top:4px; color:#74817b; line-height:1.5; font-weight:400; }
         @media(max-width:600px) { #smart-ride-live-map, #driver-live-map { height:280px; } .feature-actions { flex-direction:column; } .feature-actions button { width:100%; } }
-    </style>
+    
+
+        /* Dashboard navigation and tab panels */
+        .dashboard-navigation {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px;
+            margin: 0 0 30px;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 18px;
+            box-shadow: 0 5px 18px rgba(15,23,42,.04);
+            overflow-x: auto;
+            position: sticky;
+            top: 12px;
+            z-index: 20;
+            scrollbar-width: thin;
+        }
+        .dashboard-nav-button {
+            flex: 0 0 auto;
+            border: 0;
+            border-radius: 12px;
+            padding: 12px 16px;
+            background: transparent;
+            color: #64748b;
+            font-family: inherit;
+            font-size: .9rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background .18s ease, color .18s ease;
+        }
+        .dashboard-nav-button:hover { background: #f1f5f9; color: #17252c; }
+        .dashboard-nav-button.active { background: #17252c; color: #fff; box-shadow: 0 4px 10px rgba(23,37,44,.12); }
+        .dashboard-nav-button:focus-visible { outline: 3px solid #36c99b; outline-offset: 2px; }
+        .dashboard-tab-panel[hidden], .dashboard-nav-button[hidden] { display: none !important; }
+        .dashboard-tab-content { min-width: 0; }
+        .dashboard-tab-panel { margin-top: 28px; }
+
+        /* Compact overview cards */
+        .dashboard-main .dashboard-stats {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px;
+            margin: 0 0 28px;
+        }
+        .dashboard-main .dashboard-stat {
+            min-width: 0;
+            padding: 22px 24px;
+            background: #fff;
+            border: 1px solid #e2eae0;
+            border-radius: 18px;
+            box-shadow: 0 5px 18px rgba(15,23,42,.04);
+        }
+        .dashboard-main .dashboard-stat p { color: #63736e; margin: 0 0 8px; font-weight: 600; }
+        .dashboard-main .dashboard-stat strong { display: block; color: #179b73; font-size: 2.25rem; line-height: 1.2; }
+        .dashboard-main .dashboard-stat small { display: block; margin-top: 7px; color: #829198; font-size: .8rem; }
+        .dashboard-stat-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 38px;
+            height: 38px;
+            margin-bottom: 12px;
+            border-radius: 11px;
+            background: #eff8e8;
+            color: #418c59;
+            font-weight: 800;
+        }
+        .dashboard-main .dashboard-section {
+            padding: 26px;
+            border: 1px solid #e3ebe4;
+            border-radius: 20px;
+            background: #fff;
+        }
+        .dashboard-main .dashboard-list { gap: 18px; }
+        .dashboard-main .dashboard-item { padding: 26px; }
+
+        /* Safety centre layout */
+        .safety-emergency-card {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 24px;
+            margin-top: 22px;
+            padding: 24px;
+            border: 1px solid #f1d3cf;
+            border-radius: 16px;
+            background: #fff7f5;
+        }
+        .safety-emergency-label { color: #bd453c; font-size: .72rem; font-weight: 800; letter-spacing: 1.2px; }
+        .safety-emergency-card h3 { margin: 8px 0; color: #762e29; font-family: 'Space Grotesk', sans-serif; }
+        .safety-emergency-card p { margin: 0; color: #825d59; line-height: 1.6; }
+        .safety-emergency-button { flex: 0 0 auto; display: inline-flex; justify-content: center; align-items: center; padding: 13px 22px; border-radius: 12px; background: #c83e35; color: #fff; font-weight: 800; text-decoration: none; }
+        .safety-emergency-button:hover { background: #a92f28; }
+        .safety-options-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin-top: 20px; }
+        .safety-option-card { padding: 22px; border: 1px solid #e2eae0; border-radius: 16px; background: #fbfcf9; }
+        .safety-option-icon { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; margin-bottom: 12px; border-radius: 12px; background: #edf6e8; font-size: 1.2rem; }
+        .safety-option-card h3 { margin: 0 0 10px; color: #17252c; font-family: 'Space Grotesk', sans-serif; }
+        .safety-option-card p { margin: 0; color: #667771; line-height: 1.65; }
+        .safety-option-status { display: inline-block; margin-top: 15px; padding: 7px 10px; border-radius: 20px; background: #eef1ed; color: #65746e; font-size: .75rem; font-weight: 700; }
+        .safety-information { margin-top: 20px; padding: 16px 18px; border-radius: 12px; background: #f0f4ef; color: #61716b; font-size: .88rem; line-height: 1.7; }
+        .safety-information strong { color: #344b40; }
+        @media (max-width: 700px) {
+            .dashboard-navigation { top: 6px; gap: 4px; padding: 7px; margin-bottom: 22px; border-radius: 14px; }
+            .dashboard-nav-button { padding: 10px 13px; font-size: .82rem; }
+            .dashboard-main .dashboard-section { padding: 18px; border-radius: 16px; }
+            .dashboard-main .dashboard-item { padding: 19px; }
+            .dashboard-main .dashboard-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+            .dashboard-main .dashboard-stat { padding: 17px; }
+            .dashboard-main .dashboard-stat strong { font-size: 1.9rem; }
+            .safety-emergency-card { align-items: stretch; flex-direction: column; padding: 20px; }
+            .safety-emergency-button { width: 100%; }
+            .safety-options-grid { grid-template-columns: 1fr; }
+        }
+</style>
 </head>
 
 <body class="journey-page">
@@ -718,6 +832,21 @@
     </header>
 
     <main class="dashboard-main">
+
+        <!-- DASHBOARD NAVIGATION -->
+<nav class="dashboard-navigation" aria-label="Dashboard sections" role="tablist">
+    <button type="button" class="dashboard-nav-button active" id="tab-overview" role="tab" aria-controls="dashboard-tab-content" aria-selected="true" data-dashboard-tab="overview">Overview</button>
+    <button type="button" class="dashboard-nav-button" id="tab-rides" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="rides">My Rides</button>
+    <button type="button" class="dashboard-nav-button" id="tab-bookings" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="bookings">Bookings</button>
+    <button type="button" class="dashboard-nav-button" id="tab-trips" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="trips">Trips</button>
+    <button type="button" class="dashboard-nav-button" id="tab-payments" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="payments">Payments</button>
+    <button type="button" class="dashboard-nav-button" id="tab-reviews" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="reviews">Reviews</button>
+    <button type="button" class="dashboard-nav-button" id="tab-safety" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="safety">Safety</button>
+    <button type="button" class="dashboard-nav-button" id="tab-rewards" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="rewards">Rewards</button>
+    <button type="button" class="dashboard-nav-button" id="tab-updates" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="updates">Updates</button>
+</nav>
+
+<div class="dashboard-tab-content" id="dashboard-tab-content">
 
         <!-- DASHBOARD HEADING -->
 
@@ -750,21 +879,19 @@
         </section>
 
         <!-- ACTIVITY STATISTICS -->
-
-        <section
-            class="dashboard-stats"
-            aria-label="Ride activity overview">
-
+        <section class="dashboard-stats" aria-label="Ride activity overview">
             <article class="dashboard-stat">
+                <span class="dashboard-stat-icon" aria-hidden="true">↗</span>
                 <p>My ride requests</p>
                 <strong>{{ request_count }}</strong>
+                <small>Passenger journeys created</small>
             </article>
-
             <article class="dashboard-stat">
+                <span class="dashboard-stat-icon" aria-hidden="true">🚗</span>
                 <p>My ride offers</p>
                 <strong>{{ offer_count }}</strong>
+                <small>Driver journeys published</small>
             </article>
-
         </section>
 
         {% if user.driver_verification_status == 'demo_verified' %}
@@ -831,7 +958,85 @@
             <p id="live-location-status" class="feature-status" role="status" aria-live="polite"></p>
         </section>
 
-        <!-- RIDE REQUESTS -->
+<!-- SAFETY CENTRE -->
+
+<section
+    class="dashboard-section smart-feature-panel"
+    id="dashboard-safety-panel">
+
+    <span class="eyebrow">SAFETY CENTRE</span>
+
+    <h2>Your journey safety</h2>
+
+    <p class="smart-feature-copy">
+        SmartRide prioritises safe student journeys. If you experience
+        a concern during a journey, prioritise your immediate safety
+        and contact the appropriate emergency service if necessary.
+    </p>
+
+    <div class="safety-emergency-card">
+        <div>
+            <span class="safety-emergency-label">
+                EMERGENCY
+            </span>
+
+            <h3>Need immediate help?</h3>
+
+            <p>
+                If you are in immediate danger or need urgent assistance,
+                call emergency services.
+            </p>
+        </div>
+
+        <a href="tel:999" class="safety-emergency-button">
+            Call 999
+        </a>
+    </div>
+
+    <div class="safety-options-grid">
+
+        <article class="safety-option-card">
+            <span class="safety-option-icon">🛡️</span>
+
+            <h3>Report a concern</h3>
+
+            <p>
+                Report inappropriate behaviour, concerns about a driver
+                or passenger, or an issue involving a SmartRide journey.
+            </p>
+
+            <span class="safety-option-status">
+                Reporting workflow
+            </span>
+        </article>
+
+        <article class="safety-option-card">
+            <span class="safety-option-icon">📍</span>
+
+            <h3>Location sharing</h3>
+
+            <p>
+                Live location sharing is optional. You can stop sharing
+                your location whenever you need to.
+            </p>
+
+            <p class="safety-option-status">
+                Location controls are available in the Trips tab.
+            </p>
+        </article>
+
+    </div>
+
+    <div class="safety-information">
+        <strong>Important:</strong>
+        SmartRide is a student carpooling prototype. Reports submitted
+        through the prototype are not monitored as an emergency service.
+        For immediate danger, call 999.
+    </div>
+
+</section>
+
+                <!-- RIDE REQUESTS -->
 
         <section class="dashboard-section">
             <h2>My ride requests</h2>
@@ -1244,6 +1449,8 @@
         <footer class="dashboard-footer">
             <p>SmartRide · Student journeys, made smarter.</p>
         </footer>
+
+        </div>
 
     </main>
 
@@ -2798,5 +3005,97 @@ document.addEventListener(
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="{{ url_for('static', filename='js/trip-engagement.js') }}"></script>
+<script>
+(() => {
+    "use strict";
+
+    const navigation = document.querySelector(".dashboard-navigation");
+    const content = document.getElementById("dashboard-tab-content");
+    if (!navigation || !content) return;
+
+    const buttons = Array.from(navigation.querySelectorAll("[data-dashboard-tab]"));
+    const directSections = Array.from(content.children).filter(element =>
+        element.classList && element.classList.contains("dashboard-section")
+    );
+
+    const findSectionByHeading = phrase => directSections.find(section => {
+        const heading = section.querySelector("h2, h3");
+        return heading && heading.textContent.trim().toLowerCase().includes(phrase);
+    }) || null;
+
+    const groups = {
+        overview: [
+            content.querySelector(":scope > .dashboard-heading"),
+            content.querySelector(":scope > .dashboard-stats")
+        ],
+        rides: [
+            content.querySelector("#driver-availability-panel"),
+            findSectionByHeading("my ride requests"),
+            findSectionByHeading("my ride offers")
+        ],
+        bookings: [content.querySelector("#booking-management-section")],
+        trips: [
+            content.querySelector("#driver-active-trips-panel"),
+            content.querySelector("#passenger-live-trips-panel")
+        ],
+        payments: [content.querySelector("#passenger-payment-section")],
+        reviews: [content.querySelector("#reviews-panel")],
+        safety: [content.querySelector("#dashboard-safety-panel")],
+        rewards: [content.querySelector("#smartpoints-panel")],
+        updates: [content.querySelector("#notifications-panel")]
+    };
+
+    // Each section is managed as one explicit panel. Unknown content is left alone
+    // rather than being incorrectly assigned to Overview or hidden accidentally.
+    const panelOwners = new Map();
+    Object.entries(groups).forEach(([tabName, elements]) => {
+        elements.filter(Boolean).forEach(element => {
+            panelOwners.set(element, tabName);
+            element.classList.add("dashboard-tab-panel");
+            element.setAttribute("role", "tabpanel");
+            element.setAttribute("aria-labelledby", `tab-${tabName}`);
+        });
+    });
+
+    function activate(tabName, shouldScroll = true) {
+        if (!groups[tabName]) tabName = "overview";
+
+        buttons.forEach(button => {
+            const active = button.dataset.dashboardTab === tabName;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-selected", String(active));
+            button.setAttribute("tabindex", active ? "0" : "-1");
+        });
+
+        panelOwners.forEach((owner, panel) => {
+            panel.hidden = owner !== tabName;
+        });
+
+        navigation.dataset.activeTab = tabName;
+        if (shouldScroll) {
+            navigation.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+    }
+
+    buttons.forEach(button => {
+        button.addEventListener("click", () => activate(button.dataset.dashboardTab));
+        button.addEventListener("keydown", event => {
+            const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+            if (!keys.includes(event.key)) return;
+            event.preventDefault();
+            const currentIndex = buttons.indexOf(button);
+            let nextIndex = currentIndex;
+            if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % buttons.length;
+            if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + buttons.length) % buttons.length;
+            if (event.key === "Home") nextIndex = 0;
+            if (event.key === "End") nextIndex = buttons.length - 1;
+            buttons[nextIndex].focus();
+            activate(buttons[nextIndex].dataset.dashboardTab, false);
+        });
+    });
+
+    activate("overview", false);
+})();
+</script>
 </body>
 </html>
