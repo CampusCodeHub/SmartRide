@@ -100,8 +100,26 @@
         const toggle = document.getElementById("driver-availability-toggle");
         const label = document.getElementById("driver-availability-label");
         const message = document.getElementById("driver-availability-message");
+        const action = document.getElementById("driver-availability-action");
 
         if (!toggle) return;
+
+        const renderAvailability = isAvailable => {
+            if (label) label.textContent = isAvailable ? "You're available" : "You're offline";
+            if (action) {
+                action.textContent = isAvailable ? "Pause availability" : "Go Available";
+                action.setAttribute("aria-pressed", String(isAvailable));
+            }
+        };
+
+        if (action) {
+            action.addEventListener("click", () => {
+                if (!toggle.disabled) {
+                    toggle.checked = !toggle.checked;
+                    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+            });
+        }
 
         let heartbeat = null;
 
@@ -130,7 +148,7 @@
             const data = await api("/api/driver/availability");
 
             toggle.checked = Boolean(data.is_available);
-            label.textContent = data.is_available ? "Available" : "Offline";
+            renderAvailability(toggle.checked);
 
             if (toggle.checked) startHeartbeat();
         } catch (error) {
@@ -139,6 +157,7 @@
 
         toggle.addEventListener("change", async () => {
             toggle.disabled = true;
+            if (action) action.disabled = true;
 
             try {
                 const data = await api("/api/driver/availability", "POST", {
@@ -146,7 +165,7 @@
                 });
 
                 toggle.checked = Boolean(data.is_available);
-                label.textContent = data.is_available ? "Available" : "Offline";
+                renderAvailability(toggle.checked);
 
                 message.textContent = data.is_available
                     ? "You're marked as available for new booking requests. Keep this page open to stay active."
@@ -159,14 +178,16 @@
                 }
             } catch (error) {
                 toggle.checked = !toggle.checked;
+                renderAvailability(toggle.checked);
                 message.textContent = error.message;
             } finally {
                 toggle.disabled = false;
+                if (action) action.disabled = false;
             }
         });
     }
 
-    function updateDriverLocationMap(position, messageElement) {
+    function updateDriverLocationMap(location, messageElement) {
         const mapElement = document.getElementById("driver-live-map");
         const status = document.getElementById("driver-live-location-status");
 
@@ -177,16 +198,25 @@
             return;
         }
 
-        mapElement.hidden = false;
+        const latitude = Number(location?.latitude);
+        const longitude = Number(location?.longitude);
+        const accuracy = Number(location?.accuracy_metres);
 
-        const point = [
-            position.coords.latitude,
-            position.coords.longitude
-        ];
+        if (
+            !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+            !Number.isFinite(longitude) || longitude < -180 || longitude > 180
+        ) {
+            const warning = "SmartRide saved an invalid location reading. The map was not updated.";
+            if (status) status.textContent = warning;
+            if (messageElement) messageElement.textContent = warning;
+            return;
+        }
+
+        mapElement.hidden = false;
+        const point = [latitude, longitude]; // Leaflet order: [latitude, longitude]
 
         if (!driverMap) {
             driverMap = L.map(mapElement).setView(point, 15);
-
             L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
                 maxZoom: 19,
                 attribution: "© OpenStreetMap contributors"
@@ -196,19 +226,33 @@
         if (!driverMarker) {
             driverMarker = L.marker(point)
                 .addTo(driverMap)
-                .bindPopup("Your current location")
+                .bindPopup("Your shared current location")
                 .openPopup();
         } else {
             driverMarker.setLatLng(point);
         }
 
-        driverMap.setView(point, Math.max(driverMap.getZoom(), 15));
+        driverMap.setView(point, Math.max(driverMap.getZoom(), 15), {
+            animate: false
+        });
 
-        window.setTimeout(() => {
-            if (driverMap) driverMap.invalidateSize();
-        }, 100);
+        // The Trips tab and Driver mode can reveal this map after its parent
+        // was hidden. Recalculate Leaflet's dimensions after the layout update.
+        window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+                if (driverMap) {
+                    driverMap.invalidateSize({ pan: false });
+                    driverMap.setView(point, Math.max(driverMap.getZoom(), 15), {
+                        animate: false
+                    });
+                }
+            });
+        });
 
-        const text = `Your location is updating. Accuracy: approximately ${Math.round(position.coords.accuracy)} metres.`;
+        const accuracyText = Number.isFinite(accuracy)
+            ? ` Accuracy reported by your browser: about ${Math.round(accuracy)} metres.`
+            : "";
+        const text = `Your saved and shared location is shown on this map.${accuracyText}`;
 
         if (status) status.textContent = text;
         if (messageElement) messageElement.textContent = text;
@@ -251,17 +295,18 @@
                     return;
                 }
 
-                updateDriverLocationMap(position, messageElement);
-
                 try {
-                    await api(`/api/bookings/${bookingId}/live-location`, "POST", {
+                    const result = await api(`/api/bookings/${bookingId}/live-location`, "POST", {
                         latitude: position.coords.latitude,
                         longitude: position.coords.longitude,
                         accuracy_metres: accuracy
                     });
 
+                    // Draw the exact location SmartRide stored and returned,
+                    // so the driver's and passenger's maps use one source.
+                    updateDriverLocationMap(result.location, messageElement);
                     messageElement.textContent =
-                        `Location shared. Accuracy: about ${Math.round(accuracy)} metres. Updated ${new Date().toLocaleTimeString("en-GB")}.`;
+                        `Location shared and displayed. Accuracy: about ${Math.round(accuracy)} metres. Updated ${new Date().toLocaleTimeString("en-GB")}.`;
                 } catch (error) {
                     messageElement.textContent = error.message;
                 }
@@ -387,6 +432,209 @@
         }
     }
 
+    async function shareJourneyDetails(booking) {
+        const message = [
+            `SmartRide journey #${booking.id}`,
+            `Route: ${booking.driver_origin_address || "Start"} to ${booking.driver_destination_address || "Destination"}`,
+            `Scheduled: ${dateLabel(booking.travel_date)} at ${timeLabel(booking.departure_time)}`,
+            `Booking status: ${String(booking.status || "unknown").replaceAll("_", " ")}`,
+            "I am sharing my planned journey details with you. This message does not provide live location tracking."
+        ].join("\n");
+
+        try {
+            if (navigator.share) {
+                await navigator.share({
+                    title: "My SmartRide journey",
+                    text: message
+                });
+                return;
+            }
+
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(message);
+                window.alert("Journey details copied. You can paste them into a message to your trusted contact.");
+                return;
+            }
+
+            window.prompt("Copy these journey details and send them to your trusted contact:", message);
+        } catch (error) {
+            if (error && error.name === "AbortError") return;
+            window.alert("Your device could not open the share menu. Please try copying the journey details manually.");
+        }
+    }
+
+    const CAMPUS_QUIZ_BANK = [
+        {
+            question: "What does CPU stand for?",
+            options: ["Central Processing Unit", "Computer Power Utility", "Core Program Upload", "Central Performance User"],
+            answer: 0,
+            fact: "A CPU executes instructions and coordinates many of a computer's operations."
+        },
+        {
+            question: "What is the national animal of Scotland?",
+            options: ["Golden eagle", "Unicorn", "Red deer", "Highland cow"],
+            answer: 1,
+            fact: "The unicorn has been a Scottish heraldic symbol for centuries."
+        },
+        {
+            question: "How many bits are in one byte?",
+            options: ["4", "6", "8", "16"],
+            answer: 2,
+            fact: "A byte is conventionally made up of eight bits."
+        },
+        {
+            question: "Which planet is known as the Red Planet?",
+            options: ["Venus", "Jupiter", "Mars", "Mercury"],
+            answer: 2,
+            fact: "Iron minerals in Martian dust give the planet its reddish appearance."
+        },
+        {
+            question: "What does HTML stand for?",
+            options: ["HyperText Markup Language", "High Transfer Machine Link", "Home Tool Markup Logic", "Hyperlink Text Management Layer"],
+            answer: 0,
+            fact: "HTML provides the structure and meaning of content on the web."
+        },
+        {
+            question: "Which city is the capital of Scotland?",
+            options: ["Glasgow", "Aberdeen", "Dundee", "Edinburgh"],
+            answer: 3,
+            fact: "Edinburgh is Scotland's capital and home to several universities."
+        },
+        {
+            question: "Which JavaScript keyword declares a block-scoped variable that cannot be reassigned?",
+            options: ["var", "const", "static", "fixed"],
+            answer: 1,
+            fact: "A const binding cannot be reassigned, although objects stored in it may still be mutable."
+        },
+        {
+            question: "What gas do plants absorb during photosynthesis?",
+            options: ["Oxygen", "Nitrogen", "Carbon dioxide", "Hydrogen"],
+            answer: 2,
+            fact: "Plants use carbon dioxide, water and light to make sugars during photosynthesis."
+        },
+        {
+            question: "Which data structure follows first-in, first-out order?",
+            options: ["Stack", "Queue", "Tree", "Graph"],
+            answer: 1,
+            fact: "A queue processes items in the order they arrive."
+        },
+        {
+            question: "How many sides does a hexagon have?",
+            options: ["5", "6", "7", "8"],
+            answer: 1,
+            fact: "The prefix hexa- means six."
+        },
+        {
+            question: "Which Edinburgh landmark is famous for its castle on a volcanic rock?",
+            options: ["Edinburgh Castle", "Forth Bridge", "Scott Monument", "Arthur's Seat"],
+            answer: 0,
+            fact: "Edinburgh Castle sits on Castle Rock, an extinct volcanic plug."
+        },
+        {
+            question: "What is the result of 9 × 7?",
+            options: ["56", "63", "72", "79"],
+            answer: 1,
+            fact: "A quick multiplication fact for the journey: nine times seven is sixty-three."
+        }
+    ];
+
+    function getDailyCampusQuiz() {
+        const now = new Date();
+        const dayNumber = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+        const start = dayNumber % CAMPUS_QUIZ_BANK.length;
+        return [0, 1, 2].map(offset =>
+            CAMPUS_QUIZ_BANK[(start + offset) % CAMPUS_QUIZ_BANK.length]
+        );
+    }
+
+    function createCampusLounge(bookingId) {
+        const panel = node("section", "campus-lounge");
+        panel.setAttribute("aria-label", `Campus Lounge while waiting for booking ${bookingId}`);
+
+        const heading = node("div", "campus-lounge-heading");
+        heading.append(
+            node("span", "campus-lounge-icon", "🎓"),
+            node("div", "", "")
+        );
+        heading.lastElementChild.append(
+            node("h4", "", "Campus Lounge"),
+            node("p", "campus-lounge-intro", "Your driver has accepted. Fancy a three-question brain break while you wait?")
+        );
+
+        const content = node("div", "campus-lounge-content");
+        const startButton = button("Start today's quick quiz", "campus-lounge-start", startQuiz);
+        panel.append(heading, content, startButton,
+            node("small", "", "Just for fun. Quiz scores do not change your SmartPoints balance."));
+
+        function startQuiz() {
+            const questions = getDailyCampusQuiz();
+            let questionIndex = 0;
+            let score = 0;
+            startButton.hidden = true;
+            renderQuestion();
+
+            function renderQuestion() {
+                content.replaceChildren();
+                const question = questions[questionIndex];
+                const progress = node("p", "campus-quiz-progress", `QUESTION ${questionIndex + 1} OF ${questions.length}`);
+                const prompt = node("p", "campus-quiz-question", question.question);
+                const options = node("div", "campus-quiz-options");
+                const feedback = node("p", "campus-quiz-feedback", "Choose an answer to continue.");
+                feedback.setAttribute("role", "status");
+                feedback.setAttribute("aria-live", "polite");
+                const next = button(
+                    questionIndex === questions.length - 1 ? "See my score" : "Next question",
+                    "campus-lounge-next",
+                    () => {
+                        questionIndex += 1;
+                        if (questionIndex >= questions.length) {
+                            renderResult();
+                        } else {
+                            renderQuestion();
+                        }
+                    }
+                );
+                next.hidden = true;
+
+                question.options.forEach((option, index) => {
+                    const choice = button(option, "campus-quiz-option", () => {
+                        const isCorrect = index === question.answer;
+                        if (isCorrect) score += 1;
+                        Array.from(options.querySelectorAll("button")).forEach((item, itemIndex) => {
+                            item.disabled = true;
+                            if (itemIndex === question.answer) item.classList.add("correct");
+                            else if (itemIndex === index) item.classList.add("incorrect");
+                        });
+                        feedback.textContent = `${isCorrect ? "Correct!" : "Not quite."} ${question.fact}`;
+                        next.hidden = false;
+                        next.focus();
+                    });
+                    choice.setAttribute("aria-label", `Answer ${index + 1}: ${option}`);
+                    options.appendChild(choice);
+                });
+
+                content.append(progress, prompt, options, feedback, next);
+            }
+
+            function renderResult() {
+                content.replaceChildren(
+                    node("p", "campus-quiz-progress", "CHALLENGE COMPLETE"),
+                    node("h4", "", `You scored ${score} out of ${questions.length}!`),
+                    node("p", "campus-lounge-intro", score === 3
+                        ? "Perfect score. The campus quiz champion has arrived."
+                        : score === 2
+                            ? "Nice work. Your brain is officially warmed up."
+                            : "Good attempt. You picked up a few new facts along the way."),
+                    node("p", "campus-quiz-fact", "A new set of questions rotates in each day. Safe travels!")
+                );
+                const replay = button("Play the same challenge again", "campus-lounge-replay", startQuiz);
+                content.appendChild(replay);
+            }
+        }
+
+        return panel;
+    }
+
     function createDriverTripCard(booking) {
         const card = node("article", "feature-trip-card");
 
@@ -481,6 +729,12 @@
             );
         }
 
+        if (["confirmed", "in_progress"].includes(booking.status)) {
+            actions.appendChild(
+                button("Share trip details", "secondary", () => shareJourneyDetails(booking))
+            );
+        }
+
         if (booking.status !== "cancelled") {
             actions.appendChild(
                 button("Report a safety concern", "danger", () => {
@@ -552,6 +806,16 @@
         );
 
         const actions = node("div", "feature-actions");
+
+        if (booking.status === "confirmed") {
+            card.appendChild(createCampusLounge(booking.id));
+        }
+
+        if (["confirmed", "in_progress"].includes(booking.status)) {
+            actions.appendChild(
+                button("Share trip details", "secondary", () => shareJourneyDetails(booking))
+            );
+        }
 
         if (booking.status === "in_progress") {
             actions.appendChild(

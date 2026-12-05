@@ -64,10 +64,10 @@
             <div class="results-card-header">
                 <div>
                     <span class="eyebrow">YOUR ROUTE</span>
-                    <h2>{% if saved %}Journey saved!{% else %}Looking good.{% endif %}</h2>
+                    <h2>{% if updated %}Journey updated!{% elif saved %}Journey saved!{% else %}Looking good.{% endif %}</h2>
                     <p>
                         {% if saved %}
-                            Your journey request has been saved successfully.
+                            {% if updated %}Your existing ride request has been updated successfully.{% else %}Your journey request has been saved successfully.{% endif %}
                         {% else %}
                             Here's the journey you've planned.
                         {% endif %}
@@ -85,7 +85,7 @@
                 <div class="matching-coming-note">
                     <span class="matching-note-icon" aria-hidden="true">✓</span>
                     <div>
-                        <strong>Request #{{ journey.request_id }} saved successfully.</strong>
+                        <strong>Request #{{ journey.request_id }} {% if updated %}updated successfully.{% else %}saved successfully.{% endif %}</strong>
                         <p>
                             Your journey details and geographic coordinates are
                              saved in SmartRide. Drivers can review passenger

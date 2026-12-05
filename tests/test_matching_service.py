@@ -294,6 +294,42 @@ def test_accessibility_requirement_excludes_unsupported_vehicle():
     assert matching_service._preferences_are_compatible(offer, request) is True
 
 
+def test_detailed_accessibility_requires_every_declared_capability():
+    offer = {
+        "women_only": False,
+        "accessibility_supported": True,
+        "accessibility_capabilities": [
+            "foldable_wheelchair_storage",
+            "extra_boarding_time",
+        ],
+    }
+    request = {
+        "women_only": False,
+        "accessibility_required": True,
+        "accessibility_needs": [
+            "foldable_wheelchair_storage",
+            "extra_boarding_time",
+        ],
+    }
+
+    assert matching_service._preferences_are_compatible(offer, request) is True
+
+    offer["accessibility_capabilities"] = ["foldable_wheelchair_storage"]
+    assert matching_service._preferences_are_compatible(offer, request) is False
+
+
+def test_corrupt_accessibility_data_fails_closed():
+    offer = {
+        "accessibility_supported": True,
+        "accessibility_capabilities": "not-json",
+    }
+    request = {
+        "accessibility_required": True,
+        "accessibility_needs": '["mobility_aid_storage"]',
+    }
+    assert matching_service._preferences_are_compatible(offer, request) is False
+
+
 def test_default_preferences_do_not_exclude_standard_journeys():
     offer = {}
     request = {}

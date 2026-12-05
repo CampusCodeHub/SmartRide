@@ -453,7 +453,7 @@
             <span class="eyebrow">DRIVER ZONE · CONFIRMATION</span>
             <h1>Your offer is <span>published.</span></h1>
             <p>
-                Your planned journey has been saved successfully.
+                {% if updated %}Your planned journey details have been updated successfully.{% else %}Your planned journey has been saved successfully.{% endif %}
                 Thanks for sharing your journey with SmartRide.
             </p>
         </section>
@@ -465,8 +465,8 @@
                 <div class="journey-form-heading">
                     <div>
                         <span class="eyebrow">SUCCESSFULLY SAVED</span>
-                        <h2>Ride offer confirmed!</h2>
-                        <p>Your journey is now recorded in SmartRide.</p>
+                        <h2>{% if updated %}Ride offer updated!{% else %}Ride offer confirmed!{% endif %}</h2>
+                        <p>{% if updated %}Your changes are now saved in SmartRide.{% else %}Your journey is now recorded in SmartRide.{% endif %}</p>
                     </div>
 
                     <span class="journey-heading-icon" aria-hidden="true">✓</span>
@@ -475,7 +475,7 @@
                 <div class="journey-prototype-note">
                     <span aria-hidden="true">✓</span>
                     <p>
-                        Ride offer #{{ offer.offer_id }} saved successfully.
+                        Ride offer #{{ offer.offer_id }} {% if updated %}updated successfully.{% else %}saved successfully.{% endif %}
                         Your offer currently has an open status.
                     </p>
                 </div>

@@ -15,6 +15,55 @@
     let submitting = false;
     let clerkReady = false;
 
+    // Keep the passenger-seat selector consistent with the selected vehicle.
+    function initialiseVehicleSeatLimit() {
+        const vehicleSelect = form.querySelector("#vehicle_id");
+        const seatSelect = form.querySelector("#available_seats");
+        const limitMessage = form.querySelector("#vehicle-seat-limit");
+
+        if (!vehicleSelect || !seatSelect) return;
+
+        function updateSeatOptions() {
+            const selectedVehicle = vehicleSelect.selectedOptions[0];
+            const hasVehicle = Boolean(selectedVehicle && selectedVehicle.value);
+            const rawCapacity = hasVehicle ? Number(selectedVehicle.dataset.capacity) : NaN;
+            const capacity = Number.isFinite(rawCapacity) && rawCapacity > 0
+                ? Math.floor(rawCapacity)
+                : null;
+
+            Array.from(seatSelect.options).forEach(option => {
+                const seatCount = Number(option.value);
+                if (!option.value || !Number.isFinite(seatCount)) return;
+                option.disabled = Boolean(capacity && seatCount > capacity);
+            });
+
+            if (capacity && Number(seatSelect.value) > capacity) {
+                const allowedValue = Array.from(seatSelect.options)
+                    .filter(option => option.value && !option.disabled)
+                    .map(option => Number(option.value))
+                    .filter(value => Number.isFinite(value) && value <= capacity)
+                    .sort((a, b) => b - a)[0];
+
+                if (allowedValue) seatSelect.value = String(allowedValue);
+            }
+
+            if (limitMessage) {
+                if (capacity) {
+                    limitMessage.textContent = `This vehicle supports up to ${capacity} passenger seat${capacity === 1 ? "" : "s"}. The selector has been limited accordingly.`;
+                    limitMessage.hidden = false;
+                } else {
+                    limitMessage.textContent = "";
+                    limitMessage.hidden = true;
+                }
+            }
+        }
+
+        vehicleSelect.addEventListener("change", updateSeatOptions);
+        updateSeatOptions();
+    }
+
+    initialiseVehicleSeatLimit();
+
     function showError(message) {
         let errorElement = form.querySelector(
             ".journey-client-error"

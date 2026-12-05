@@ -15,6 +15,10 @@ from auth import (
 )
 
 from db import (
+    create_vehicle,
+    get_driver_vehicles,
+    update_vehicle,
+    deactivate_vehicle,
     create_ride_offer,
     create_ride_request,
     create_ride_payment,
@@ -23,9 +27,15 @@ from db import (
     get_user_by_clerk_id,
     get_user_ride_requests,
     get_user_ride_offers,
+    get_editable_ride_request,
+    update_ride_request,
+    get_editable_ride_offer,
+    update_ride_offer,
     get_ride_offer_for_matching,
     get_ride_payments_for_offer,
     get_user_ride_payments,
+    get_driver_ride_payments,
+    get_driver_ride_cost_adjustments,
     set_demo_payment_status,
     set_demo_verification_status,
     create_ride_cost_adjustment,
@@ -58,6 +68,11 @@ from db import (
     mark_user_notification_read,
 )
 
+from services.accessibility import (
+    ACCESSIBILITY_OPTIONS,
+    read_form_accessibility_options,
+)
+
 from services.geocoding import (
     GeocodingConfigurationError,
     GeocodingError,
@@ -78,7 +93,8 @@ def inject_clerk_config():
     return {
         "clerk_publishable_key": os.getenv(
             "CLERK_PUBLISHABLE_KEY", ""
-        )
+        ),
+        "accessibility_options": ACCESSIBILITY_OPTIONS,
     }
 
 
@@ -96,7 +112,13 @@ def validate_journey(data):
     max_detour = data.get("max_detour", "")
     passengers = data.get("passengers", "")
     women_only = data.get("women_only") in {"on", "1", "true", True}
-    accessibility_required = data.get("accessibility_required") in {"on", "1", "true", True}
+    accessibility_needs, invalid_accessibility = read_form_accessibility_options(
+        data, "accessibility_needs"
+    )
+    legacy_accessibility_required = data.get("accessibility_required") in {
+        "on", "1", "true", True
+    }
+    accessibility_required = bool(accessibility_needs) or legacy_accessibility_required
 
     error = None
     selected_date = None
@@ -125,6 +147,9 @@ def validate_journey(data):
         except (ValueError, TypeError):
             error = "Please provide a valid departure time."
 
+    if error is None and invalid_accessibility:
+        error = "Please choose valid accessibility requirements."
+
     if (
         error is None
         and max_detour not in {"5", "10", "15", "20", "30"}
@@ -146,6 +171,7 @@ def validate_journey(data):
         "passengers": passengers,
         "women_only": women_only,
         "accessibility_required": accessibility_required,
+        "accessibility_needs": accessibility_needs,
     }
 
     if error:
@@ -161,6 +187,7 @@ def validate_journey(data):
         "passengers": int(passengers),
         "women_only": women_only,
         "accessibility_required": accessibility_required,
+        "accessibility_needs": accessibility_needs,
     }
 
     return journey, form_data, None
@@ -178,10 +205,18 @@ def validate_ride_offer(data):
     travel_date = data.get("travel_date", "")
     departure_time = data.get("departure_time", "")
     available_seats = data.get("available_seats", "")
+    vehicle_id_raw = (data.get("vehicle_id") or "").strip()
+    vehicle_id = None
     max_detour = data.get("max_detour", "")
     estimated_cost_raw = data.get("estimated_total_cost", "")
     women_only = data.get("women_only") in {"on", "1", "true", True}
-    accessibility_supported = data.get("accessibility_supported") in {"on", "1", "true", True}
+    accessibility_capabilities, invalid_accessibility = read_form_accessibility_options(
+        data, "accessibility_capabilities"
+    )
+    legacy_accessibility_supported = data.get("accessibility_supported") in {
+        "on", "1", "true", True
+    }
+    accessibility_supported = bool(accessibility_capabilities) or legacy_accessibility_supported
 
     error = None
     selected_date = None
@@ -210,6 +245,17 @@ def validate_ride_offer(data):
 
         except (ValueError, TypeError):
             error = "Please provide a valid departure time."
+
+    if error is None and vehicle_id_raw:
+        try:
+            vehicle_id = int(vehicle_id_raw)
+            if vehicle_id <= 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            error = "Please select a valid registered vehicle."
+
+    if error is None and invalid_accessibility:
+        error = "Please choose valid accessibility capabilities."
 
     if (
         error is None
@@ -258,10 +304,12 @@ def validate_ride_offer(data):
         "travel_date": travel_date,
         "departure_time": departure_time,
         "available_seats": available_seats,
+        "vehicle_id": vehicle_id_raw,
         "max_detour": max_detour,
         "estimated_total_cost": estimated_cost_raw,
         "women_only": women_only,
         "accessibility_supported": accessibility_supported,
+        "accessibility_capabilities": accessibility_capabilities,
     }
 
     if error:
@@ -274,11 +322,13 @@ def validate_ride_offer(data):
         "travel_date_iso": selected_date.isoformat(),
         "departure_time": departure_time,
         "available_seats": int(available_seats),
+        "vehicle_id": vehicle_id,
         "max_detour": int(max_detour),
         "estimated_total_cost": estimated_total_cost,
         "currency": "GBP",
         "women_only": women_only,
         "accessibility_supported": accessibility_supported,
+        "accessibility_capabilities": accessibility_capabilities,
     }
 
     return offer, form_data, None
@@ -376,216 +426,206 @@ def home():
     )
 
 
+def _date_input_value(value):
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value or "")[:10]
+
+
+def _time_input_value(value):
+    if hasattr(value, "strftime"):
+        return value.strftime("%H:%M")
+    return str(value or "")[:5]
+
+
 # =========================================
 # FIND A RIDE
 # =========================================
 
 @app.route("/find-ride", methods=["GET", "POST"])
 def find_ride():
-    """Display and process passenger ride requests."""
-
+    """Display, create or edit passenger ride requests."""
     today = date.today().isoformat()
 
-    if request.method == "GET":
-        form_data = request.args
+    def active_profile():
+        try:
+            clerk_user_id = get_authenticated_clerk_user_id(request)
+            if clerk_user_id is None:
+                if request.method == "POST":
+                    return None, ("Please sign in before submitting a journey.", 401)
+                return None, ("Please sign in before editing a journey.", 401)
+            user = get_user_by_clerk_id(clerk_user_id)
+            if user is None:
+                return None, ("Please complete your SmartRide profile first.", 403)
+            if user.get("account_status") != "active":
+                return None, ("Your SmartRide account is not currently active.", 403)
+            return user, None
+        except Exception:
+            app.logger.exception("Unable to authenticate passenger journey form")
+            return None, ("Unable to verify your account. Please sign in again.", 401)
 
-        if not request.args or not any(request.args.values()):
+    if request.method == "GET":
+        edit_id_raw = request.args.get("edit_id", "").strip()
+        if edit_id_raw:
+            try:
+                edit_id = int(edit_id_raw)
+                if edit_id <= 0:
+                    raise ValueError
+            except ValueError:
+                return "Invalid ride request ID.", 400
+
+            user, error_response = active_profile()
+            if error_response:
+                return error_response
+            try:
+                ride = get_editable_ride_request(edit_id, user["id"])
+            except Exception:
+                app.logger.exception("Unable to load passenger ride request for editing")
+                return "Unable to load this ride request right now.", 500
+            if ride is None:
+                return (
+                    "This ride request cannot be edited. It may no longer be open, "
+                    "may belong to another account, or may already have a booking."
+                ), 409
+
+            form_data = {
+                "origin": ride["origin_address"],
+                "destination": ride["destination_address"],
+                "travel_date": _date_input_value(ride["travel_date"]),
+                "departure_time": _time_input_value(ride["departure_time"]),
+                "max_detour": str(ride["max_detour_minutes"]),
+                "passengers": str(ride["passenger_count"]),
+                "women_only": bool(ride.get("women_only")),
+                "accessibility_required": bool(ride.get("accessibility_required")),
+                "accessibility_needs": ride.get("accessibility_needs") or [],
+            }
             return render_template(
-                "find_ride.html",
-                today=today,
+                "find_ride.html", today=today, form_data=form_data,
+                edit_mode=True, edit_id=edit_id,
             )
+
+        form_data = request.args
+        if not request.args or not any(request.args.values()):
+            return render_template("find_ride.html", today=today, edit_mode=False)
 
         if request.args.get("edit") == "1":
-            return render_template(
-                "find_ride.html",
-                today=today,
-                form_data=form_data,
-            )
+            return render_template("find_ride.html", today=today, form_data=form_data, edit_mode=False)
 
-        journey, submitted_data, error = validate_journey(
-            request.args
-        )
-
+        journey, submitted_data, error = validate_journey(request.args)
         if error:
             return render_template(
-                "find_ride.html",
-                today=today,
-                error=error,
-                form_data=submitted_data,
+                "find_ride.html", today=today, error=error,
+                form_data=submitted_data, edit_mode=False,
             ), 400
+        return render_template("ride_results.html", journey=journey, saved=False)
 
-        return render_template(
-            "ride_results.html",
-            journey=journey,
-            saved=False,
-        )
+    edit_id_raw = request.form.get("edit_id", "").strip()
+    edit_id = None
+    if edit_id_raw:
+        try:
+            edit_id = int(edit_id_raw)
+            if edit_id <= 0:
+                raise ValueError
+        except ValueError:
+            return "Invalid ride request ID.", 400
+    edit_mode = edit_id is not None
 
-    # POST: Save a passenger ride request.
-    journey, submitted_data, error = validate_journey(
-        request.form
-    )
-
+    journey, submitted_data, error = validate_journey(request.form)
     if error:
         return render_template(
-            "find_ride.html",
-            today=today,
-            error=error,
-            form_data=submitted_data,
+            "find_ride.html", today=today, error=error,
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id,
         ), 400
 
-    try:
-        clerk_user_id = get_authenticated_clerk_user_id(request)
-
-    except Exception:
-        app.logger.exception(
-            "Journey submission authentication failed"
-        )
-
+    user, error_response = active_profile()
+    if error_response:
+        message, status = error_response
         return render_template(
-            "find_ride.html",
-            today=today,
-            error="Unable to verify your account. Please sign in again.",
-            form_data=submitted_data,
-        ), 401
+            "find_ride.html", today=today, error=message,
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id,
+        ), status
 
-    if clerk_user_id is None:
-        return render_template(
-            "find_ride.html",
-            today=today,
-            error="Please sign in before submitting a journey.",
-            form_data=submitted_data,
-        ), 401
-
-    try:
-        user = get_user_by_clerk_id(clerk_user_id)
-
-        if user is None:
-            return render_template(
-                "find_ride.html",
-                today=today,
-                error=(
-                    "Please complete your SmartRide profile "
-                    "before submitting a journey."
-                ),
-                form_data=submitted_data,
-            ), 403
-
-        if user["account_status"] != "active":
-            return render_template(
-                "find_ride.html",
-                today=today,
-                error="Your SmartRide account is not currently active.",
-                form_data=submitted_data,
-            ), 403
-
-    except Exception:
-        app.logger.exception(
-            "Unable to retrieve student account"
-        )
-
-        return render_template(
-            "find_ride.html",
-            today=today,
-            error="Unable to retrieve your student profile right now.",
-            form_data=submitted_data,
-        ), 500
-
-    # Geocode passenger journey.
     try:
         origin_location = geocode_address(journey["origin"])
-        destination_location = geocode_address(
-            journey["destination"]
-        )
-
+        destination_location = geocode_address(journey["destination"])
     except LocationNotFoundError:
         return render_template(
-            "find_ride.html",
-            today=today,
-            error=(
-                "We couldn't find one of those locations. "
-                "Please check the addresses and try again."
-            ),
-            form_data=submitted_data,
+            "find_ride.html", today=today,
+            error="We couldn't find one of those locations. Please check the addresses and try again.",
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id,
         ), 400
-
     except GeocodingConfigurationError:
-        app.logger.exception(
-            "Geocoding configuration error"
-        )
-
+        app.logger.exception("Passenger journey geocoding configuration error")
         return render_template(
-            "find_ride.html",
-            today=today,
-            error=(
-                "Location search is not configured correctly. "
-                "Please try again later."
-            ),
-            form_data=submitted_data,
+            "find_ride.html", today=today,
+            error="Location search is not configured correctly. Please try again later.",
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id,
         ), 500
-
     except GeocodingError:
-        app.logger.exception(
-            "Geocoding service unavailable"
-        )
-
+        app.logger.exception("Passenger journey geocoding service unavailable")
         return render_template(
-            "find_ride.html",
-            today=today,
-            error=(
-                "Location search is temporarily unavailable. "
-                "Please try again later."
-            ),
-            form_data=submitted_data,
+            "find_ride.html", today=today,
+            error="Location search is temporarily unavailable. Please try again.",
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id,
         ), 503
 
-    # Save passenger request.
     try:
-        request_id = create_ride_request(
-            passenger_id=user["id"],
-            origin=journey["origin"],
-            destination=journey["destination"],
-            origin_latitude=origin_location["latitude"],
-            origin_longitude=origin_location["longitude"],
-            destination_latitude=destination_location["latitude"],
-            destination_longitude=destination_location["longitude"],
-            travel_date=journey["travel_date_iso"],
-            departure_time=journey["departure_time"],
-            passenger_count=journey["passengers"],
-            max_detour_minutes=journey["max_detour"],
-            **({
-                "women_only": journey["women_only"],
-                "accessibility_required": journey["accessibility_required"],
-            } if journey["women_only"] or journey["accessibility_required"] else {}),
-        )
-
+        if edit_mode:
+            updated = update_ride_request(
+                request_id=edit_id, passenger_id=user["id"],
+                origin=journey["origin"], destination=journey["destination"],
+                origin_latitude=origin_location["latitude"],
+                origin_longitude=origin_location["longitude"],
+                destination_latitude=destination_location["latitude"],
+                destination_longitude=destination_location["longitude"],
+                travel_date=journey["travel_date_iso"],
+                departure_time=journey["departure_time"],
+                passenger_count=journey["passengers"],
+                max_detour_minutes=journey["max_detour"],
+                women_only=journey["women_only"],
+                accessibility_required=journey["accessibility_required"],
+                accessibility_needs=journey["accessibility_needs"],
+            )
+            if not updated:
+                return render_template(
+                    "find_ride.html", today=today,
+                    error="This request can no longer be edited because it is no longer open or a booking has been created. Refresh your dashboard.",
+                    form_data=submitted_data, edit_mode=True, edit_id=edit_id,
+                ), 409
+            request_id = edit_id
+        else:
+            request_id = create_ride_request(
+                passenger_id=user["id"],
+                origin=journey["origin"],
+                destination=journey["destination"],
+                origin_latitude=origin_location["latitude"],
+                origin_longitude=origin_location["longitude"],
+                destination_latitude=destination_location["latitude"],
+                destination_longitude=destination_location["longitude"],
+                travel_date=journey["travel_date_iso"],
+                departure_time=journey["departure_time"],
+                passenger_count=journey["passengers"],
+                max_detour_minutes=journey["max_detour"],
+                **({
+                    "women_only": journey["women_only"],
+                    "accessibility_required": journey["accessibility_required"],
+                    "accessibility_needs": journey["accessibility_needs"],
+                } if journey["women_only"] or journey["accessibility_required"] else {}),
+            )
     except Exception:
-        app.logger.exception(
-            "Unable to save ride request"
-        )
-
+        app.logger.exception("Unable to save or update passenger ride request")
         return render_template(
-            "find_ride.html",
-            today=today,
-            error=(
-                "We couldn't save your journey right now. "
-                "Please try again."
-            ),
-            form_data=submitted_data,
+            "find_ride.html", today=today,
+            error="We couldn't save your journey right now. Please try again.",
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id,
         ), 500
 
     journey["request_id"] = request_id
-    journey["origin_display_name"] = (
-        origin_location["display_name"]
-    )
-    journey["destination_display_name"] = (
-        destination_location["display_name"]
-    )
-
+    journey["origin_display_name"] = origin_location["display_name"]
+    journey["destination_display_name"] = destination_location["display_name"]
     return render_template(
-        "ride_results.html",
-        journey=journey,
-        saved=True,
-    ), 201
+        "ride_results.html", journey=journey, saved=True, updated=edit_mode,
+    ), 200 if edit_mode else 201
 
 
 # =========================================
@@ -594,164 +634,203 @@ def find_ride():
 
 @app.route("/offer-ride", methods=["GET", "POST"])
 def offer_ride():
-    """Display and process a driver's ride offer."""
-
+    """Display, create or edit a driver's ride offer."""
     today = date.today().isoformat()
 
+    def active_profile():
+        try:
+            clerk_user_id = get_authenticated_clerk_user_id(request)
+            if clerk_user_id is None:
+                return None, ("Please sign in before publishing a ride offer.", 401)
+            user = get_user_by_clerk_id(clerk_user_id)
+            if user is None:
+                return None, ("Please complete your SmartRide profile before publishing an offer.", 403)
+            if user.get("account_status") != "active":
+                return None, ("Your SmartRide account is not currently active.", 403)
+            return user, None
+        except Exception:
+            app.logger.exception("Unable to authenticate driver ride form")
+            return None, ("Unable to verify your account. Please sign in again.", 401)
+
     if request.method == "GET":
-        return render_template(
-            "offer_ride.html",
-            today=today,
-        )
+        edit_id_raw = request.args.get("edit_id", "").strip()
+        if edit_id_raw:
+            try:
+                edit_id = int(edit_id_raw)
+                if edit_id <= 0:
+                    raise ValueError
+            except ValueError:
+                return "Invalid ride offer ID.", 400
 
-    # Validate submitted data first. Invalid requests should receive
-    # a validation response without invoking authentication or services.
+            user, error_response = active_profile()
+            if error_response:
+                return error_response
+            try:
+                offer_record = get_editable_ride_offer(edit_id, user["id"])
+            except Exception:
+                app.logger.exception("Unable to load driver ride offer for editing")
+                return "Unable to load this ride offer right now.", 500
+            if offer_record is None:
+                return (
+                    "This ride offer cannot be edited. It may no longer be open, "
+                    "may belong to another account, or may already have a booking."
+                ), 409
+
+            form_data = {
+                "origin": offer_record["origin_address"],
+                "destination": offer_record["destination_address"],
+                "travel_date": _date_input_value(offer_record["travel_date"]),
+                "departure_time": _time_input_value(offer_record["departure_time"]),
+                "available_seats": str(offer_record["available_seats"]),
+                "vehicle_id": str(offer_record.get("vehicle_id") or ""),
+                "max_detour": str(offer_record["max_detour_minutes"]),
+                "estimated_total_cost": str(offer_record.get("estimated_total_cost") or ""),
+                "women_only": bool(offer_record.get("women_only")),
+                "accessibility_supported": bool(offer_record.get("accessibility_supported")),
+                "accessibility_capabilities": offer_record.get("accessibility_capabilities") or [],
+            }
+            try:
+                vehicles = get_driver_vehicles(user["id"])
+            except Exception:
+                app.logger.exception("Unable to load driver vehicles")
+                vehicles = []
+            return render_template(
+                "offer_ride.html", today=today, form_data=form_data,
+                edit_mode=True, edit_id=edit_id, vehicles=vehicles,
+            )
+
+        vehicles = []
+        try:
+            user, error_response = active_profile()
+            if error_response is None:
+                vehicles = get_driver_vehicles(user["id"])
+        except Exception:
+            app.logger.exception("Unable to load driver vehicles")
+        return render_template("offer_ride.html", today=today, edit_mode=False, vehicles=vehicles)
+
+    edit_id_raw = request.form.get("edit_id", "").strip()
+    edit_id = None
+    if edit_id_raw:
+        try:
+            edit_id = int(edit_id_raw)
+            if edit_id <= 0:
+                raise ValueError
+        except ValueError:
+            return "Invalid ride offer ID.", 400
+    edit_mode = edit_id is not None
+    vehicles = []
+
+    # Validate fields before authentication, and invoke Clerk only once for valid submissions.
     offer, submitted_data, error = validate_ride_offer(request.form)
-
     if error:
         return render_template(
-            "offer_ride.html",
-            today=today,
-            error=error,
-            form_data=submitted_data,
+            "offer_ride.html", today=today, error=error,
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id, vehicles=vehicles,
         ), 400
 
-    # Authenticate the driver before accessing account or database data.
+    user, error_response = active_profile()
+    if error_response:
+        message, status = error_response
+        return render_template(
+            "offer_ride.html", today=today, error=message,
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id, vehicles=vehicles,
+        ), status
+
     try:
-        clerk_user_id = get_authenticated_clerk_user_id(request)
-
+        vehicles = get_driver_vehicles(user["id"])
     except Exception:
-        app.logger.exception("Ride offer authentication failed")
-        return render_template(
-            "offer_ride.html",
-            today=today,
-            error="Unable to verify your account. Please sign in again.",
-            form_data=submitted_data,
-        ), 401
+        app.logger.exception("Unable to load driver vehicles for ride form")
+        vehicles = []
 
-    if clerk_user_id is None:
-        # Log credential presence only. Never log token or cookie values.
-        app.logger.warning(
-            "Unauthenticated ride offer POST: "
-            "authorization_header_present=%s, "
-            "clerk_session_cookie_present=%s",
-            bool(request.headers.get("Authorization")),
-            bool(request.cookies.get("__session")),
-        )
-        return render_template(
-            "offer_ride.html",
-            today=today,
-            error="Please sign in before publishing a ride offer.",
-            form_data=submitted_data,
-        ), 401
-
-    # Retrieve the authenticated driver's SmartRide profile.
-    try:
-        user = get_user_by_clerk_id(clerk_user_id)
-
-        if user is None:
-            return render_template(
-                "offer_ride.html",
-                today=today,
-                error=(
-                    "Please complete your SmartRide profile "
-                    "before publishing an offer."
-                ),
-                form_data=submitted_data,
-            ), 403
-
-        if user["account_status"] != "active":
-            return render_template(
-                "offer_ride.html",
-                today=today,
-                error="Your SmartRide account is not currently active.",
-                form_data=submitted_data,
-            ), 403
-
-    except Exception:
-        app.logger.exception("Unable to retrieve driver account")
-        return render_template(
-            "offer_ride.html",
-            today=today,
-            error="Unable to retrieve your profile right now.",
-            form_data=submitted_data,
-        ), 500
-
-    # Geocode the driver's journey.
     try:
         origin_location = geocode_address(offer["origin"])
         destination_location = geocode_address(offer["destination"])
-
     except LocationNotFoundError:
         return render_template(
-            "offer_ride.html",
-            today=today,
-            error=(
-                "We couldn't find one of those locations. "
-                "Please check the addresses and try again."
-            ),
-            form_data=submitted_data,
+            "offer_ride.html", today=today,
+            error="We couldn't find one of those locations. Please check the addresses and try again.",
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id, vehicles=vehicles,
         ), 400
-
     except GeocodingConfigurationError:
-        app.logger.exception("Ride offer geocoding configuration error")
+        app.logger.exception("Driver offer geocoding configuration error")
         return render_template(
-            "offer_ride.html",
-            today=today,
-            error=(
-                "Location search is not configured correctly. "
-                "Please try again later."
-            ),
-            form_data=submitted_data,
+            "offer_ride.html", today=today,
+            error="Location search is not configured correctly. Please try again later.",
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id, vehicles=vehicles,
         ), 500
-
     except GeocodingError:
-        app.logger.exception("Ride offer geocoding service unavailable")
+        app.logger.exception("Driver offer geocoding service unavailable")
         return render_template(
-            "offer_ride.html",
-            today=today,
-            error=(
-                "Location search is temporarily unavailable. "
-                "Please try again later."
-            ),
-            form_data=submitted_data,
+            "offer_ride.html", today=today,
+            error="Location search is temporarily unavailable. Please try again.",
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id, vehicles=vehicles,
         ), 503
 
-    # Save the offer, including its estimated total trip cost.
     try:
-        offer_id = create_ride_offer(
-            driver_id=user["id"],
-            origin=offer["origin"],
-            destination=offer["destination"],
-            origin_latitude=origin_location["latitude"],
-            origin_longitude=origin_location["longitude"],
-            destination_latitude=destination_location["latitude"],
-            destination_longitude=destination_location["longitude"],
-            travel_date=offer["travel_date_iso"],
-            departure_time=offer["departure_time"],
-            available_seats=offer["available_seats"],
-            max_detour_minutes=offer["max_detour"],
-            estimated_total_cost=offer["estimated_total_cost"],
-            currency=offer["currency"],
-            **({
-                "women_only": offer["women_only"],
-                "accessibility_supported": offer["accessibility_supported"],
-            } if offer["women_only"] or offer["accessibility_supported"] else {}),
-        )
-
-    except Exception:
-        app.logger.exception("Unable to save driver ride offer")
+        if edit_mode:
+            updated = update_ride_offer(
+                offer_id=edit_id, driver_id=user["id"],
+                origin=offer["origin"], destination=offer["destination"],
+                origin_latitude=origin_location["latitude"],
+                origin_longitude=origin_location["longitude"],
+                destination_latitude=destination_location["latitude"],
+                destination_longitude=destination_location["longitude"],
+                travel_date=offer["travel_date_iso"],
+                departure_time=offer["departure_time"],
+                available_seats=offer["available_seats"],
+                max_detour_minutes=offer["max_detour"],
+                estimated_total_cost=offer["estimated_total_cost"],
+                currency=offer["currency"], women_only=offer["women_only"],
+                accessibility_supported=offer["accessibility_supported"],
+                accessibility_capabilities=offer["accessibility_capabilities"],
+                vehicle_id=offer["vehicle_id"],
+            )
+            if not updated:
+                return render_template(
+                    "offer_ride.html", today=today,
+                    error="This offer can no longer be edited because it is no longer open or a booking has been created. Refresh your dashboard.",
+                    form_data=submitted_data, edit_mode=True, edit_id=edit_id, vehicles=vehicles,
+                ), 409
+            offer_id = edit_id
+        else:
+            create_offer_kwargs = {
+                "driver_id": user["id"],
+                "origin": offer["origin"],
+                "destination": offer["destination"],
+                "origin_latitude": origin_location["latitude"],
+                "origin_longitude": origin_location["longitude"],
+                "destination_latitude": destination_location["latitude"],
+                "destination_longitude": destination_location["longitude"],
+                "travel_date": offer["travel_date_iso"],
+                "departure_time": offer["departure_time"],
+                "available_seats": offer["available_seats"],
+                "max_detour_minutes": offer["max_detour"],
+                "estimated_total_cost": offer["estimated_total_cost"],
+                "currency": offer["currency"],
+            }
+            if offer.get("vehicle_id") is not None:
+                create_offer_kwargs["vehicle_id"] = offer["vehicle_id"]
+            if offer["women_only"] or offer["accessibility_supported"]:
+                create_offer_kwargs.update({
+                    "women_only": offer["women_only"],
+                    "accessibility_supported": offer["accessibility_supported"],
+                    "accessibility_capabilities": offer["accessibility_capabilities"],
+                })
+            offer_id = create_ride_offer(**create_offer_kwargs)
+    except ValueError as exc:
         return render_template(
-            "offer_ride.html",
-            today=today,
-            error=(
-                "We couldn't publish your ride offer right now. "
-                "Please try again."
-            ),
-            form_data=submitted_data,
+            "offer_ride.html", today=today,
+            error=str(exc), form_data=submitted_data,
+            edit_mode=edit_mode, edit_id=edit_id, vehicles=vehicles,
+        ), 400
+    except Exception:
+        app.logger.exception("Unable to save or update driver ride offer")
+        return render_template(
+            "offer_ride.html", today=today,
+            error="We couldn't publish your ride offer right now. Please try again.",
+            form_data=submitted_data, edit_mode=edit_mode, edit_id=edit_id, vehicles=vehicles,
         ), 500
 
-    # Prepare the saved-offer confirmation page and its map coordinates.
     offer["offer_id"] = offer_id
     offer["origin_display_name"] = origin_location["display_name"]
     offer["destination_display_name"] = destination_location["display_name"]
@@ -761,9 +840,8 @@ def offer_ride():
     offer["destination_longitude"] = destination_location["longitude"]
 
     return render_template(
-        "ride_offer_results.html",
-        offer=offer,
-    ), 201
+        "ride_offer_results.html", offer=offer, updated=edit_mode,
+    ), 200 if edit_mode else 201
 
 
 # =========================================
@@ -827,6 +905,110 @@ def dashboard():
         )
 
         return "Unable to load your dashboard right now.", 500
+
+
+
+
+# =========================================
+# DRIVER VEHICLE MANAGEMENT API
+# =========================================
+
+def _vehicle_payload_from_request():
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        raise ValueError("Invalid vehicle details.")
+
+    try:
+        model_year = int(data.get("model_year"))
+        passenger_capacity = int(data.get("passenger_capacity"))
+    except (TypeError, ValueError):
+        raise ValueError("Enter a valid model year and passenger capacity.")
+
+    def as_flag(name):
+        value = data.get(name, False)
+        if isinstance(value, bool):
+            return value
+        if value in (0, 1, "0", "1"):
+            return str(value) == "1"
+        raise ValueError(f"Choose a valid value for {name.replace('_', ' ')}.")
+
+    features = data.get("accessibility_features") or []
+    if not isinstance(features, list):
+        raise ValueError("Accessibility features must be a list.")
+
+    return {
+        "make": str(data.get("make") or "").strip(),
+        "model": str(data.get("model") or "").strip(),
+        "model_year": model_year,
+        "colour": str(data.get("colour") or "").strip(),
+        "registration_number": str(data.get("registration_number") or "").strip(),
+        "passenger_capacity": passenger_capacity,
+        "photo_url": str(data.get("photo_url") or "").strip() or None,
+        "body_type": str(data.get("body_type") or "other").strip(),
+        "luggage_capacity": str(data.get("luggage_capacity") or "").strip() or None,
+        "fuel_type": str(data.get("fuel_type") or "").strip() or None,
+        "pets_allowed": as_flag("pets_allowed"),
+        "bike_rack_available": as_flag("bike_rack_available"),
+        "accessibility_features": features,
+    }
+
+
+@app.route("/api/my-vehicles", methods=["GET", "POST"])
+def my_vehicles_api():
+    user, error = _json_user()
+    if error is not None:
+        return error
+
+    try:
+        if request.method == "GET":
+            vehicles = get_driver_vehicles(user["id"], include_inactive=True)
+            return jsonify({
+                "success": True,
+                "vehicles": [
+                    {key: _serialize_matching_value(value) for key, value in vehicle.items()}
+                    for vehicle in vehicles
+                ],
+            }), 200
+
+        payload = _vehicle_payload_from_request()
+        vehicle_id = create_vehicle(driver_id=user["id"], **payload)
+        return jsonify({
+            "success": True,
+            "message": "Vehicle registered successfully.",
+            "vehicle_id": vehicle_id,
+        }), 201
+
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception:
+        app.logger.exception("Vehicle retrieval or registration failed")
+        return jsonify({"success": False, "error": "Unable to process your vehicle details right now."}), 500
+
+
+@app.route("/api/vehicles/<int:vehicle_id>", methods=["PUT", "DELETE"])
+def manage_vehicle_api(vehicle_id):
+    user, error = _json_user()
+    if error is not None:
+        return error
+
+    try:
+        if request.method == "DELETE":
+            deactivated = deactivate_vehicle(vehicle_id, user["id"])
+            if not deactivated:
+                return jsonify({"success": False, "error": "Vehicle not found or already inactive."}), 404
+            return jsonify({"success": True, "message": "Vehicle deactivated."}), 200
+
+        payload = _vehicle_payload_from_request()
+        updated = update_vehicle(vehicle_id=vehicle_id, driver_id=user["id"], **payload)
+        if not updated:
+            return jsonify({"success": False, "error": "Vehicle not found."}), 404
+        return jsonify({"success": True, "message": "Vehicle details updated."}), 200
+
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    except Exception:
+        app.logger.exception("Vehicle update or deactivation failed")
+        return jsonify({"success": False, "error": "Unable to update this vehicle right now."}), 500
 
 
 # =========================================
@@ -2307,6 +2489,44 @@ def my_ride_payments():
 
         return jsonify({
             "error": "Unable to retrieve your cost-sharing records right now.",
+            "demo_only": True,
+        }), 500
+
+
+@app.route("/api/my-driver-ride-payments", methods=["GET"])
+def my_driver_ride_payments():
+    """Return cost-sharing contributions linked to the signed-in driver's offers."""
+
+    user, error_response = get_current_active_user()
+
+    if error_response is not None:
+        return error_response
+
+    try:
+        payments = get_driver_ride_payments(driver_id=user["id"])
+        adjustments = get_driver_ride_cost_adjustments(driver_id=user["id"])
+
+        return jsonify({
+            "success": True,
+            "demo_only": True,
+            "payment_count": len(payments),
+            "payments": [
+                _serialize_payment_record(payment)
+                for payment in payments
+            ],
+            "adjustment_count": len(adjustments),
+            "adjustments": [
+                _serialize_adjustment_record(adjustment)
+                for adjustment in adjustments
+            ],
+        }), 200
+
+    except Exception:
+        app.logger.exception("Driver cost-sharing retrieval failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to retrieve your driver cost-sharing records right now.",
             "demo_only": True,
         }), 500
 

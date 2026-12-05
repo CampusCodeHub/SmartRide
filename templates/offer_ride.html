@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261205-no-ip-location') }}?v=20261205-location2">
 
     <title>Offer a Ride | SmartRide</title>
 
@@ -33,13 +33,13 @@
     <!-- Location autocomplete -->
     <script
         defer
-        src="{{ url_for('static', filename='js/location-autocomplete.js') }}">
+        src="{{ url_for('static', filename='js/location-autocomplete.js', v='20261205-no-ip-location') }}?v=20261205-location2">
     </script>
 
     <!-- Authenticated ride offer submission -->
     <script
         defer
-        src="{{ url_for('static', filename='js/offer-ride.js') }}">
+        src="{{ url_for('static', filename='js/offer-ride.js') }}?v=20261205">
     </script>
 </head>
 
@@ -100,13 +100,19 @@
                 action="{{ url_for('offer_ride') }}"
                 method="POST"
             >
+                {% if edit_mode %}
+                    <input type="hidden" name="edit_id" value="{{ edit_id }}">
+                    <div class="journey-prototype-note" role="status">
+                        You're editing an open ride offer. Once a booking request is pending or accepted, the journey details are locked to protect passengers.
+                    </div>
+                {% endif %}
 
                 <!-- FORM HEADING -->
                 <div class="journey-form-heading">
 
                     <div>
                         <span class="eyebrow">YOUR DRIVE DETAILS</span>
-                        <h2>Create a ride offer</h2>
+                        <h2>{% if edit_mode %}Edit your ride offer{% else %}Create a ride offer{% endif %}</h2>
                         <p>Share a route you already plan to drive and the spare seats in your car. Students can request to join, and you decide whether to accept.</p>
                     </div>
 
@@ -142,6 +148,7 @@
                             id="origin"
                             name="origin"
                             class="location-autocomplete"
+                            data-current-location="true"
                             placeholder="e.g. Edinburgh Waverley"
                             autocomplete="off"
                             maxlength="200"
@@ -213,6 +220,30 @@
 
                     </div>
 
+
+                    <!-- REGISTERED VEHICLE -->
+                    <div class="journey-field full-width">
+                        <label for="vehicle_id">
+                            <span class="field-icon" aria-hidden="true">🚗</span>
+                            Vehicle for this journey
+                        </label>
+                        <select id="vehicle_id" name="vehicle_id">
+                            <option value="">No vehicle selected</option>
+                            {% for vehicle in vehicles or [] %}
+                                <option value="{{ vehicle.id }}" data-capacity="{{ vehicle.passenger_capacity }}"
+                                    {% if form_data and form_data.get('vehicle_id', '')|string == vehicle.id|string %}selected{% endif %}>
+                                    {{ vehicle.make }} {{ vehicle.model }} · {{ vehicle.registration_number }} · {{ vehicle.passenger_capacity }} passenger seats
+                                </option>
+                            {% endfor %}
+                        </select>
+                        <span class="journey-field-hint">
+                            Choose one of your registered active vehicles. The available seats cannot exceed its passenger capacity.
+                            {% if not vehicles %}
+                                <a href="{{ url_for('dashboard') }}">Register a vehicle from your dashboard</a> first, or continue without linking one.
+                            {% endif %}
+                        </span>
+                        <p id="vehicle-seat-limit" class="vehicle-seat-limit" role="status" aria-live="polite" hidden></p>
+                    </div>
 
                     <!-- AVAILABLE SEATS -->
                     <div class="journey-field">
@@ -336,15 +367,29 @@
                                 <small>Only match requests that select the same option. This is self-declared and is not identity-verified.</small>
                             </span>
                         </label>
-                        <label class="preference-option">
-                            <input type="checkbox" name="accessibility_supported" value="1"
-                                {% if form_data and form_data.get('accessibility_supported') %}checked{% endif %}>
-                            <span>
-                                <strong>My vehicle can support step-free or accessibility needs</strong>
-                                <small>Passengers who need this support can find your offer.</small>
-                            </span>
-                        </label>
                     </div>
+
+                    {% set selected_accessibility_capabilities = [] %}
+                    {% if form_data %}
+                        {% if form_data.getlist is defined %}
+                            {% set selected_accessibility_capabilities = form_data.getlist('accessibility_capabilities') %}
+                        {% else %}
+                            {% set selected_accessibility_capabilities = form_data.get('accessibility_capabilities', []) %}
+                        {% endif %}
+                    {% endif %}
+                    <fieldset class="journey-field full-width accessibility-choice-group">
+                        <legend>Vehicle and journey accessibility capabilities</legend>
+                        <p class="journey-field-hint">Declare only what your actual vehicle and journey can support. This information is self-declared and is not independently inspected or certified. Contact passengers to confirm arrangements before accepting a booking.</p>
+                        <div class="accessibility-choice-grid">
+                            {% for option_key, option_label in accessibility_options.items() %}
+                                <label class="preference-option accessibility-choice">
+                                    <input type="checkbox" name="accessibility_capabilities" value="{{ option_key }}"
+                                        {% if option_key in selected_accessibility_capabilities %}checked{% endif %}>
+                                    <span><strong>{{ option_label }}</strong></span>
+                                </label>
+                            {% endfor %}
+                        </div>
+                    </fieldset>
 
                 </div>
 
@@ -366,7 +411,7 @@
 
                 <!-- SUBMIT BUTTON -->
                 <button class="journey-submit-button" type="submit">
-                    Publish ride offer
+                    {% if edit_mode %}Save offer changes{% else %}Publish ride offer{% endif %}
                     <span aria-hidden="true">↗</span>
                 </button>
 

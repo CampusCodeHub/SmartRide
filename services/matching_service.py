@@ -15,14 +15,32 @@ from services.route_verification import (
 )
 from typing import Any
 
+from services.accessibility import (
+    decode_accessibility_options,
+    accessibility_requirements_supported,
+)
+
 
 MAX_GROUP_CANDIDATES = 10
 
 
 def _preferences_are_compatible(offer, ride_request):
-    """Apply the selected women-only and accessibility hard constraints."""
+    """Apply self-declared group preferences and accessibility hard constraints."""
     if bool(offer.get("women_only", False)) != bool(ride_request.get("women_only", False)):
         return False
+
+    needs = decode_accessibility_options(ride_request.get("accessibility_needs"))
+    capabilities = decode_accessibility_options(
+        offer.get("accessibility_capabilities")
+    )
+    if needs is None or capabilities is None:
+        return False
+
+    if needs:
+        return accessibility_requirements_supported(needs, capabilities)
+
+    # Legacy requests used a single yes/no accessibility flag. Keep those
+    # records compatible while detailed requests use explicit capabilities.
     if ride_request.get("accessibility_required") and not offer.get("accessibility_supported"):
         return False
     return True
@@ -421,6 +439,9 @@ def find_matching_offers_for_request(
             "driver_review_count": offer.get("driver_review_count", 0),
             "women_only": bool(offer.get("women_only", False)),
             "accessibility_supported": bool(offer.get("accessibility_supported", False)),
+            "accessibility_capabilities": decode_accessibility_options(
+                offer.get("accessibility_capabilities")
+            ) or [],
 
             "offer_origin_address": offer["origin_address"],
             "offer_destination_address": offer["destination_address"],

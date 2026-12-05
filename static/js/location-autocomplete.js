@@ -5,6 +5,7 @@
     const MIN_QUERY_LENGTH = 3;
     const DEBOUNCE_DELAY = 400;
     const MAX_RESULTS = 6;
+    const MAX_CURRENT_LOCATION_ACCURACY_METRES = 1000;
 
     function formatLocation(properties) {
         const parts = [];
@@ -37,8 +38,34 @@
         const wrapper = document.createElement("div");
         wrapper.className = "location-autocomplete-wrapper";
 
+        const inputRow = document.createElement("div");
+        inputRow.className = "location-input-row";
+
         input.parentNode.insertBefore(wrapper, input);
-        wrapper.appendChild(input);
+        wrapper.appendChild(inputRow);
+        inputRow.appendChild(input);
+
+        // Current-location is useful for a journey origin, but usually not
+        // for a destination. Opt in explicitly with data-current-location="true".
+        const allowCurrentLocation = input.dataset.currentLocation === "true";
+        let currentLocationButton = null;
+        let currentLocationStatus = null;
+        let lastAutomaticallySelectedLocation = "";
+
+        if (allowCurrentLocation) {
+            currentLocationButton = document.createElement("button");
+            currentLocationButton.type = "button";
+            currentLocationButton.className = "use-current-location";
+            currentLocationButton.setAttribute("aria-label", "Use my current location");
+            currentLocationButton.innerHTML = '<span aria-hidden="true">⌖</span><span class="location-button-label">Use my location</span>';
+            inputRow.appendChild(currentLocationButton);
+
+            currentLocationStatus = document.createElement("div");
+            currentLocationStatus.className = "location-current-status";
+            currentLocationStatus.setAttribute("role", "status");
+            currentLocationStatus.setAttribute("aria-live", "polite");
+            wrapper.appendChild(currentLocationStatus);
+        }
 
         const dropdown = document.createElement("div");
         dropdown.className = "location-suggestions";
@@ -108,9 +135,23 @@
             });
         }
 
-        function selectLocation(location) {
+        function setLocationStatus(message, state = "info") {
+            if (!currentLocationStatus) return;
+            currentLocationStatus.textContent = message;
+            currentLocationStatus.dataset.state = state;
+        }
+
+        function selectLocation(location, source = "manual") {
             input.value = location;
             selectedValue = location;
+
+            if (source === "device") {
+                input.dataset.locationSource = "device";
+                lastAutomaticallySelectedLocation = location;
+            } else {
+                delete input.dataset.locationSource;
+                lastAutomaticallySelectedLocation = "";
+            }
 
             input.setCustomValidity("");
             input.dispatchEvent(
@@ -118,6 +159,90 @@
             );
 
             closeDropdown();
+        }
+
+        async function useCurrentLocation() {
+            if (!navigator.geolocation) {
+                setLocationStatus(
+                    "This browser cannot provide device location. Search for your starting point below.",
+                    "warning"
+                );
+                return;
+            }
+
+            currentLocationButton.disabled = true;
+            setLocationStatus("Checking your device location…", "info");
+
+            navigator.geolocation.getCurrentPosition(async position => {
+                try {
+                    const accuracy = Number(position.coords.accuracy);
+
+                    // Do not turn a broad network estimate into a street address.
+                    // Importantly, leave any previous/manual value untouched.
+                    if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > MAX_CURRENT_LOCATION_ACCURACY_METRES) {
+                        const estimate = Number.isFinite(accuracy) && accuracy > 0
+                            ? (accuracy >= 1000
+                                ? `${(accuracy / 1000).toLocaleString("en-GB", { maximumFractionDigits: 1 })} km`
+                                : `${Math.round(accuracy)} m`)
+                            : "unknown";
+                        setLocationStatus(
+                            `Couldn't get an accurate device location (about ${estimate} uncertainty). Search for your starting point below.`,
+                            "warning"
+                        );
+                        return;
+                    }
+
+                    const params = new URLSearchParams({
+                        lat: String(position.coords.latitude),
+                        lon: String(position.coords.longitude),
+                        lang: "en"
+                    });
+                    const response = await fetch(
+                        `https://photon.komoot.io/reverse/?${params.toString()}`,
+                        { headers: { "Accept": "application/json" } }
+                    );
+                    if (!response.ok) throw new Error("Reverse geocoding failed.");
+
+                    const data = await response.json();
+                    const feature = (data.features || [])[0];
+                    const properties = feature ? (feature.properties || {}) : {};
+                    const country = String(properties.country || "").toLowerCase();
+                    if (country && country !== "united kingdom") {
+                        throw new Error("The device location was outside the supported area.");
+                    }
+                    const label = formatLocation(properties);
+                    if (!label) throw new Error("No readable address was found for your location.");
+
+                    selectLocation(label, "device");
+                    setLocationStatus(
+                        `Device location added (about ${Math.round(accuracy)} m accuracy). Check the pickup point.`,
+                        "success"
+                    );
+                } catch (error) {
+                    console.error("Current location lookup:", error);
+                    setLocationStatus(
+                        "Couldn't convert your device location into an address. Search for your starting point below.",
+                        "warning"
+                    );
+                } finally {
+                    currentLocationButton.disabled = false;
+                }
+            }, error => {
+                const messages = {
+                    1: "Location permission was denied. Allow access or search for your starting point below.",
+                    2: "Your device couldn't provide a location. Search for your starting point below.",
+                    3: "Device location timed out. Try again or search for your starting point below."
+                };
+                setLocationStatus(
+                    messages[error.code] || "Device location is unavailable. Search for your starting point below.",
+                    "warning"
+                );
+                currentLocationButton.disabled = false;
+            }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+        }
+
+        if (currentLocationButton) {
+            currentLocationButton.addEventListener("click", useCurrentLocation);
         }
 
         function renderSuggestions(features) {
@@ -165,7 +290,7 @@
 
                 option.addEventListener("pointerdown", event => {
                     event.preventDefault();
-                    selectLocation(location.label);
+                    selectLocation(location.label, "manual");
                 });
 
                 dropdown.appendChild(option);
@@ -222,6 +347,10 @@
         input.addEventListener("input", () => {
             const query = input.value.trim();
 
+            if (input.dataset.locationSource && query !== lastAutomaticallySelectedLocation) {
+                delete input.dataset.locationSource;
+                lastAutomaticallySelectedLocation = "";
+            }
             selectedValue = "";
 
             input.setCustomValidity(

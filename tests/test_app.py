@@ -1263,3 +1263,52 @@ def test_safety_report_endpoint_records_report_and_emergency_guidance(client):
     assert data["report"]["status"] == "received"
     assert "999 or 112" in data["emergency_note"]
     mock_report.assert_called_once_with(15, 42, "route_issue", "The agreed pickup point changed.")
+
+
+def test_validate_journey_captures_detailed_accessibility_requirements():
+    from app import validate_journey
+
+    data = valid_journey_data()
+    data["accessibility_needs"] = [
+        "foldable_wheelchair_storage",
+        "extra_boarding_time",
+    ]
+    journey, form_data, error = validate_journey(data)
+
+    assert error is None
+    assert journey["accessibility_required"] is True
+    assert journey["accessibility_needs"] == [
+        "extra_boarding_time",
+        "foldable_wheelchair_storage",
+    ]
+    assert form_data["accessibility_needs"] == journey["accessibility_needs"]
+
+
+def test_validate_journey_rejects_unknown_accessibility_requirement():
+    from app import validate_journey
+
+    data = valid_journey_data()
+    data["accessibility_needs"] = ["invented_requirement"]
+    journey, form_data, error = validate_journey(data)
+
+    assert journey is None
+    assert "valid accessibility requirements" in error.lower()
+
+
+def test_validate_ride_offer_captures_declared_accessibility_capabilities():
+    from app import validate_ride_offer
+
+    data = valid_ride_offer_data()
+    data["accessibility_capabilities"] = [
+        "wheelchair_accessible_vehicle",
+        "step_free_pickup",
+    ]
+    offer, form_data, error = validate_ride_offer(data)
+
+    assert error is None
+    assert offer["accessibility_supported"] is True
+    assert offer["accessibility_capabilities"] == [
+        "step_free_pickup",
+        "wheelchair_accessible_vehicle",
+    ]
+    assert form_data["accessibility_capabilities"] == offer["accessibility_capabilities"]

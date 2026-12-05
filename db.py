@@ -1,3 +1,4 @@
+import json
 import math
 import os
 from decimal import (
@@ -9,6 +10,12 @@ from decimal import (
 
 import pymysql
 from dotenv import load_dotenv
+
+from services.accessibility import (
+    normalise_accessibility_options,
+    decode_accessibility_options,
+    accessibility_requirements_supported,
+)
 
 load_dotenv()
 
@@ -138,6 +145,276 @@ def _validate_coordinates(coordinates):
     return validated
 
 
+def _validate_vehicle_text(value, label, max_length, required=True):
+    """Validate and normalise a short vehicle text field."""
+    if value is None and not required:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be text.")
+    value = value.strip()
+    if required and not value:
+        raise ValueError(f"{label} is required.")
+    if len(value) > max_length:
+        raise ValueError(f"{label} must be {max_length} characters or fewer.")
+    return value or None
+
+
+def _validate_vehicle_id(vehicle_id):
+    if (
+        isinstance(vehicle_id, bool)
+        or not isinstance(vehicle_id, int)
+        or vehicle_id <= 0
+    ):
+        raise ValueError("A valid vehicle ID is required.")
+
+
+def _get_active_driver_vehicle(cursor, vehicle_id, driver_id):
+    """Return an active vehicle owned by this driver, or raise ValueError."""
+    cursor.execute(
+        """
+        SELECT id, passenger_capacity
+        FROM vehicles
+        WHERE id = %s AND driver_id = %s AND is_active = 1
+        LIMIT 1
+        """,
+        (vehicle_id, driver_id),
+    )
+    vehicle = cursor.fetchone()
+    if vehicle is None:
+        raise ValueError("Choose an active vehicle registered to your account.")
+    return vehicle
+
+
+def create_vehicle(
+    driver_id,
+    make,
+    model,
+    model_year,
+    colour,
+    registration_number,
+    passenger_capacity,
+    photo_url=None,
+    body_type="other",
+    luggage_capacity=None,
+    fuel_type=None,
+    pets_allowed=False,
+    bike_rack_available=False,
+    accessibility_features=None,
+):
+    """Register a vehicle for a SmartRide driver."""
+    if isinstance(driver_id, bool) or not isinstance(driver_id, int) or driver_id <= 0:
+        raise ValueError("A valid driver ID is required.")
+    if isinstance(model_year, bool) or not isinstance(model_year, int) or not 1900 <= model_year <= 2100:
+        raise ValueError("Enter a valid vehicle model year.")
+    if isinstance(passenger_capacity, bool) or not isinstance(passenger_capacity, int) or not 1 <= passenger_capacity <= 8:
+        raise ValueError("Passenger capacity must be between 1 and 8.")
+    if not isinstance(pets_allowed, (bool, int)) or pets_allowed not in (False, True, 0, 1):
+        raise ValueError("Pets allowed must be a boolean value.")
+    if not isinstance(bike_rack_available, (bool, int)) or bike_rack_available not in (False, True, 0, 1):
+        raise ValueError("Bike rack availability must be a boolean value.")
+
+    make = _validate_vehicle_text(make, "Vehicle make", 60)
+    model = _validate_vehicle_text(model, "Vehicle model", 80)
+    colour = _validate_vehicle_text(colour, "Vehicle colour", 40)
+    registration_number = _validate_vehicle_text(
+        registration_number, "Registration number", 15
+    ).upper().replace(" ", "")
+    body_type = _validate_vehicle_text(body_type, "Body type", 30)
+    luggage_capacity = _validate_vehicle_text(
+        luggage_capacity, "Luggage capacity", 10, required=False
+    )
+    fuel_type = _validate_vehicle_text(fuel_type, "Fuel type", 20, required=False)
+    photo_url = _validate_vehicle_text(photo_url, "Vehicle photo URL", 500, required=False)
+
+    if accessibility_features is None:
+        accessibility_features = []
+    if not isinstance(accessibility_features, (list, tuple)) or any(
+        not isinstance(item, str) or not item.strip() for item in accessibility_features
+    ):
+        raise ValueError("Accessibility features must be a list of text values.")
+    accessibility_features = sorted({item.strip() for item in accessibility_features})
+
+    query = """
+        INSERT INTO vehicles (
+            driver_id, make, model, model_year, colour, registration_number,
+            passenger_capacity, photo_url, body_type, luggage_capacity,
+            fuel_type, pets_allowed, bike_rack_available, accessibility_features,
+            is_active
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1)
+    """
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(query, (
+                driver_id, make, model, model_year, colour, registration_number,
+                passenger_capacity, photo_url, body_type, luggage_capacity,
+                fuel_type, int(bool(pets_allowed)), int(bool(bike_rack_available)),
+                json.dumps(accessibility_features) if accessibility_features else None,
+            ))
+            vehicle_id = cursor.lastrowid
+        connection.commit()
+        return vehicle_id
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def get_driver_vehicles(driver_id, include_inactive=False):
+    """List vehicles registered by a driver, newest first."""
+    if isinstance(driver_id, bool) or not isinstance(driver_id, int) or driver_id <= 0:
+        raise ValueError("A valid driver ID is required.")
+    query = """
+        SELECT id, driver_id, make, model, model_year, colour,
+               registration_number, passenger_capacity, photo_url,
+               body_type, luggage_capacity, fuel_type, pets_allowed,
+               bike_rack_available, accessibility_features, is_active,
+               created_at, updated_at
+        FROM vehicles
+        WHERE driver_id = %s
+    """
+    if not include_inactive:
+        query += " AND is_active = 1"
+    query += " ORDER BY created_at DESC, id DESC"
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(query, (driver_id,))
+            vehicles = cursor.fetchall()
+            for vehicle in vehicles:
+                features = vehicle.get("accessibility_features")
+                if isinstance(features, str):
+                    try:
+                        features = json.loads(features)
+                    except (TypeError, ValueError):
+                        features = []
+                vehicle["accessibility_features"] = features or []
+            return vehicles
+    finally:
+        connection.close()
+
+
+def update_vehicle(
+    vehicle_id, driver_id, make, model, model_year, colour,
+    registration_number, passenger_capacity, photo_url=None,
+    body_type="other", luggage_capacity=None, fuel_type=None,
+    pets_allowed=False, bike_rack_available=False, accessibility_features=None,
+):
+    """Edit a vehicle only when it belongs to the requesting driver."""
+    _validate_vehicle_id(vehicle_id)
+    if isinstance(driver_id, bool) or not isinstance(driver_id, int) or driver_id <= 0:
+        raise ValueError("A valid driver ID is required.")
+    if isinstance(model_year, bool) or not isinstance(model_year, int) or not 1900 <= model_year <= 2100:
+        raise ValueError("Enter a valid vehicle model year.")
+    if isinstance(passenger_capacity, bool) or not isinstance(passenger_capacity, int) or not 1 <= passenger_capacity <= 8:
+        raise ValueError("Passenger capacity must be between 1 and 8.")
+    if pets_allowed not in (False, True, 0, 1) or bike_rack_available not in (False, True, 0, 1):
+        raise ValueError("Vehicle feature flags must be boolean values.")
+    make = _validate_vehicle_text(make, "Vehicle make", 60)
+    model = _validate_vehicle_text(model, "Vehicle model", 80)
+    colour = _validate_vehicle_text(colour, "Vehicle colour", 40)
+    registration_number = _validate_vehicle_text(registration_number, "Registration number", 15).upper().replace(" ", "")
+    body_type = _validate_vehicle_text(body_type, "Body type", 30)
+    luggage_capacity = _validate_vehicle_text(luggage_capacity, "Luggage capacity", 10, required=False)
+    fuel_type = _validate_vehicle_text(fuel_type, "Fuel type", 20, required=False)
+    photo_url = _validate_vehicle_text(photo_url, "Vehicle photo URL", 500, required=False)
+    if accessibility_features is None:
+        accessibility_features = []
+    if not isinstance(accessibility_features, (list, tuple)) or any(not isinstance(item, str) or not item.strip() for item in accessibility_features):
+        raise ValueError("Accessibility features must be a list of text values.")
+    accessibility_features = sorted({item.strip() for item in accessibility_features})
+
+    query = """
+        UPDATE vehicles
+        SET make = %s, model = %s, model_year = %s, colour = %s,
+            registration_number = %s, passenger_capacity = %s,
+            photo_url = %s, body_type = %s, luggage_capacity = %s,
+            fuel_type = %s, pets_allowed = %s, bike_rack_available = %s,
+            accessibility_features = %s
+        WHERE id = %s AND driver_id = %s
+    """
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT 1
+                FROM ride_offers
+                WHERE vehicle_id = %s
+                  AND driver_id = %s
+                  AND status = 'open'
+                  AND available_seats > %s
+                LIMIT 1
+                """,
+                (vehicle_id, driver_id, passenger_capacity),
+            )
+            if cursor.fetchone() is not None:
+                raise ValueError(
+                    "Passenger capacity cannot be lower than the seats advertised on an open ride offer."
+                )
+            cursor.execute(query, (
+                make, model, model_year, colour, registration_number,
+                passenger_capacity, photo_url, body_type, luggage_capacity,
+                fuel_type, int(bool(pets_allowed)), int(bool(bike_rack_available)),
+                json.dumps(accessibility_features) if accessibility_features else None,
+                vehicle_id, driver_id,
+            ))
+            updated = cursor.rowcount == 1
+            if not updated:
+                cursor.execute("SELECT 1 FROM vehicles WHERE id = %s AND driver_id = %s LIMIT 1", (vehicle_id, driver_id))
+                updated = cursor.fetchone() is not None
+        if updated:
+            connection.commit()
+        else:
+            connection.rollback()
+        return updated
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def deactivate_vehicle(vehicle_id, driver_id):
+    """Deactivate a driver's vehicle without deleting historical records."""
+    _validate_vehicle_id(vehicle_id)
+    if isinstance(driver_id, bool) or not isinstance(driver_id, int) or driver_id <= 0:
+        raise ValueError("A valid driver ID is required.")
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT 1
+                FROM ride_offers
+                WHERE vehicle_id = %s AND driver_id = %s AND status = 'open'
+                LIMIT 1
+                """,
+                (vehicle_id, driver_id),
+            )
+            if cursor.fetchone() is not None:
+                raise ValueError(
+                    "This vehicle is linked to an open ride offer. Cancel or complete that offer before deactivating the vehicle."
+                )
+            cursor.execute(
+                "UPDATE vehicles SET is_active = 0 WHERE id = %s AND driver_id = %s AND is_active = 1",
+                (vehicle_id, driver_id),
+            )
+            deactivated = cursor.rowcount == 1
+        if deactivated:
+            connection.commit()
+        else:
+            connection.rollback()
+        return deactivated
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
 def create_ride_request(
     passenger_id,
     origin,
@@ -152,6 +429,7 @@ def create_ride_request(
     max_detour_minutes,
     women_only=False,
     accessibility_required=False,
+    accessibility_needs=None,
 ):
     """Save a passenger request with optional matching preferences."""
     coordinates = {
@@ -162,6 +440,7 @@ def create_ride_request(
     }
 
     validated_coordinates = _validate_coordinates(coordinates)
+    accessibility_needs = normalise_accessibility_options(accessibility_needs)
 
     query = """
         INSERT INTO ride_requests (
@@ -178,9 +457,10 @@ def create_ride_request(
             max_detour_minutes,
             women_only,
             accessibility_required,
+            accessibility_needs,
             status
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open')
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open')
     """
 
     connection = get_db_connection()
@@ -202,7 +482,8 @@ def create_ride_request(
                     passenger_count,
                     max_detour_minutes,
                     int(bool(women_only)),
-                    int(bool(accessibility_required)),
+                    int(bool(accessibility_required or accessibility_needs)),
+                    json.dumps(accessibility_needs) if accessibility_needs else None,
                 ),
             )
 
@@ -235,6 +516,8 @@ def create_ride_offer(
     currency="GBP",
     women_only=False,
     accessibility_supported=False,
+    accessibility_capabilities=None,
+    vehicle_id=None,
 ):
     """Save a driver's ride offer with optional inclusion preferences."""
 
@@ -262,6 +545,9 @@ def create_ride_offer(
         or available_seats not in (1, 2, 3, 4, 5)
     ):
         raise ValueError("Available seats must be between 1 and 5.")
+
+    if vehicle_id is not None:
+        _validate_vehicle_id(vehicle_id)
 
     if (
         isinstance(max_detour_minutes, bool)
@@ -306,10 +592,14 @@ def create_ride_offer(
     }
 
     validated_coordinates = _validate_coordinates(coordinates)
+    accessibility_capabilities = normalise_accessibility_options(
+        accessibility_capabilities
+    )
 
     query = """
         INSERT INTO ride_offers (
             driver_id,
+            vehicle_id,
             origin_address,
             origin_latitude,
             origin_longitude,
@@ -324,19 +614,28 @@ def create_ride_offer(
             currency,
             women_only,
             accessibility_supported,
+            accessibility_capabilities,
             status
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open')
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open')
     """
 
     connection = get_db_connection()
 
     try:
         with connection.cursor() as cursor:
+            if vehicle_id is not None:
+                vehicle = _get_active_driver_vehicle(cursor, vehicle_id, driver_id)
+                if available_seats > vehicle["passenger_capacity"]:
+                    raise ValueError(
+                        "Available seats cannot exceed the selected vehicle's passenger capacity."
+                    )
+
             cursor.execute(
                 query,
                 (
                     driver_id,
+                    vehicle_id,
                     origin,
                     validated_coordinates["origin_latitude"],
                     validated_coordinates["origin_longitude"],
@@ -350,7 +649,8 @@ def create_ride_offer(
                     estimated_total_cost,
                     currency,
                     int(bool(women_only)),
-                    int(bool(accessibility_supported)),
+                    int(bool(accessibility_supported or accessibility_capabilities)),
+                    json.dumps(accessibility_capabilities) if accessibility_capabilities else None,
                 ),
             )
 
@@ -507,6 +807,7 @@ def get_ride_offer_for_matching(offer_id, driver_id):
         SELECT
             id,
             driver_id,
+            vehicle_id,
             origin_address,
             origin_latitude,
             origin_longitude,
@@ -523,6 +824,7 @@ def get_ride_offer_for_matching(offer_id, driver_id):
             currency,
             women_only,
             accessibility_supported,
+            accessibility_capabilities,
             status
         FROM ride_offers
         WHERE id = %s
@@ -536,7 +838,12 @@ def get_ride_offer_for_matching(offer_id, driver_id):
     try:
         with connection.cursor() as cursor:
             cursor.execute(query, (offer_id, driver_id))
-            return cursor.fetchone()
+            offer = cursor.fetchone()
+            if offer is not None:
+                offer["accessibility_capabilities"] = decode_accessibility_options(
+                    offer.get("accessibility_capabilities")
+                )
+            return offer
 
     finally:
         connection.close()
@@ -570,6 +877,7 @@ def get_open_ride_requests_for_matching(
             r.max_detour_minutes,
             r.women_only,
             r.accessibility_required,
+            r.accessibility_needs,
             r.status,
             COALESCE(review_summary.average_rating, 0) AS passenger_average_rating,
             COALESCE(review_summary.review_count, 0) AS passenger_review_count,
@@ -614,7 +922,12 @@ def get_open_ride_requests_for_matching(
     try:
         with connection.cursor() as cursor:
             cursor.execute(query, tuple(parameters))
-            return cursor.fetchall()
+            requests = cursor.fetchall()
+            for item in requests:
+                item["accessibility_needs"] = decode_accessibility_options(
+                    item.get("accessibility_needs")
+                )
+            return requests
 
     finally:
         connection.close()
@@ -642,6 +955,7 @@ def get_user_ride_requests(passenger_id):
             max_detour_minutes,
             women_only,
             accessibility_required,
+            accessibility_needs,
             status
         FROM ride_requests
         WHERE passenger_id = %s
@@ -653,7 +967,12 @@ def get_user_ride_requests(passenger_id):
     try:
         with connection.cursor() as cursor:
             cursor.execute(query, (passenger_id,))
-            return cursor.fetchall()
+            requests = cursor.fetchall()
+            for item in requests:
+                item["accessibility_needs"] = decode_accessibility_options(
+                    item.get("accessibility_needs")
+                )
+            return requests
 
     finally:
         connection.close()
@@ -671,21 +990,36 @@ def get_user_ride_offers(driver_id):
 
     query = """
         SELECT
-            id,
-            origin_address,
-            destination_address,
-            travel_date,
-            departure_time,
-            available_seats,
-            max_detour_minutes,
-            estimated_total_cost,
-            currency,
-            women_only,
-            accessibility_supported,
-            status
-        FROM ride_offers
-        WHERE driver_id = %s
-        ORDER BY travel_date DESC, departure_time DESC, id DESC
+            o.id,
+            o.vehicle_id,
+            v.make AS vehicle_make,
+            v.model AS vehicle_model,
+            v.model_year AS vehicle_model_year,
+            v.colour AS vehicle_colour,
+            v.registration_number AS vehicle_registration_number,
+            v.passenger_capacity AS vehicle_passenger_capacity,
+            v.body_type AS vehicle_body_type,
+            v.luggage_capacity AS vehicle_luggage_capacity,
+            v.fuel_type AS vehicle_fuel_type,
+            v.pets_allowed AS vehicle_pets_allowed,
+            v.bike_rack_available AS vehicle_bike_rack_available,
+            v.accessibility_features AS vehicle_accessibility_features,
+            o.origin_address,
+            o.destination_address,
+            o.travel_date,
+            o.departure_time,
+            o.available_seats,
+            o.max_detour_minutes,
+            o.estimated_total_cost,
+            o.currency,
+            o.women_only,
+            o.accessibility_supported,
+            o.accessibility_capabilities,
+            o.status
+        FROM ride_offers AS o
+        LEFT JOIN vehicles AS v ON v.id = o.vehicle_id
+        WHERE o.driver_id = %s
+        ORDER BY o.travel_date DESC, o.departure_time DESC, o.id DESC
     """
 
     connection = get_db_connection()
@@ -693,8 +1027,318 @@ def get_user_ride_offers(driver_id):
     try:
         with connection.cursor() as cursor:
             cursor.execute(query, (driver_id,))
-            return cursor.fetchall()
+            offers = cursor.fetchall()
+            for item in offers:
+                item["accessibility_capabilities"] = decode_accessibility_options(
+                    item.get("accessibility_capabilities")
+                )
+                vehicle_features = item.get("vehicle_accessibility_features")
+                if isinstance(vehicle_features, str):
+                    try:
+                        vehicle_features = json.loads(vehicle_features)
+                    except (TypeError, ValueError):
+                        vehicle_features = []
+                item["vehicle_accessibility_features"] = vehicle_features or []
+            return offers
 
+    finally:
+        connection.close()
+
+
+def get_editable_ride_request(request_id, passenger_id):
+    """Return a passenger's open request only when it has no active or completed booking."""
+    if isinstance(request_id, bool) or not isinstance(request_id, int) or request_id <= 0:
+        raise ValueError("A valid ride request ID is required.")
+    if isinstance(passenger_id, bool) or not isinstance(passenger_id, int) or passenger_id <= 0:
+        raise ValueError("A valid passenger ID is required.")
+
+    query = """
+        SELECT
+            r.id, r.origin_address, r.origin_latitude, r.origin_longitude,
+            r.destination_address, r.destination_latitude, r.destination_longitude,
+            r.travel_date, r.departure_time, r.passenger_count,
+            r.max_detour_minutes, r.women_only, r.accessibility_required,
+            r.accessibility_needs, r.status
+        FROM ride_requests AS r
+        WHERE r.id = %s
+          AND r.passenger_id = %s
+          AND r.status = 'open'
+          AND NOT EXISTS (
+              SELECT 1 FROM ride_bookings AS b
+              WHERE b.ride_request_id = r.id
+                AND b.status IN ('pending', 'confirmed', 'in_progress', 'completed')
+          )
+        LIMIT 1
+    """
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(query, (request_id, passenger_id))
+            record = cursor.fetchone()
+            if record:
+                record["accessibility_needs"] = decode_accessibility_options(
+                    record.get("accessibility_needs")
+                )
+            return record
+    finally:
+        connection.close()
+
+
+def update_ride_request(
+    request_id, passenger_id, origin, destination,
+    origin_latitude, origin_longitude,
+    destination_latitude, destination_longitude,
+    travel_date, departure_time, passenger_count, max_detour_minutes,
+    women_only=False, accessibility_required=False, accessibility_needs=None,
+):
+    """Update an open passenger request without changing a booked journey."""
+    if isinstance(request_id, bool) or not isinstance(request_id, int) or request_id <= 0:
+        raise ValueError("A valid ride request ID is required.")
+    if isinstance(passenger_id, bool) or not isinstance(passenger_id, int) or passenger_id <= 0:
+        raise ValueError("A valid passenger ID is required.")
+    if not isinstance(origin, str) or not origin.strip() or len(origin.strip()) > 255:
+        raise ValueError("A valid starting location is required.")
+    if not isinstance(destination, str) or not destination.strip() or len(destination.strip()) > 255:
+        raise ValueError("A valid destination is required.")
+    if passenger_count not in (1, 2, 3, 4, 5) or isinstance(passenger_count, bool):
+        raise ValueError("Passenger count must be between 1 and 5.")
+    if max_detour_minutes not in (5, 10, 15, 20, 30) or isinstance(max_detour_minutes, bool):
+        raise ValueError("Invalid maximum detour time.")
+
+    coordinates = _validate_coordinates({
+        "origin_latitude": (origin_latitude, -90, 90),
+        "origin_longitude": (origin_longitude, -180, 180),
+        "destination_latitude": (destination_latitude, -90, 90),
+        "destination_longitude": (destination_longitude, -180, 180),
+    })
+    accessibility_needs = normalise_accessibility_options(accessibility_needs)
+
+    query = """
+        UPDATE ride_requests
+        SET origin_address = %s,
+            origin_latitude = %s,
+            origin_longitude = %s,
+            destination_address = %s,
+            destination_latitude = %s,
+            destination_longitude = %s,
+            travel_date = %s,
+            departure_time = %s,
+            passenger_count = %s,
+            max_detour_minutes = %s,
+            women_only = %s,
+            accessibility_required = %s,
+            accessibility_needs = %s
+        WHERE id = %s
+          AND passenger_id = %s
+          AND status = 'open'
+          AND NOT EXISTS (
+              SELECT 1 FROM ride_bookings AS b
+              WHERE b.ride_request_id = ride_requests.id
+                AND b.status IN ('pending', 'confirmed', 'in_progress', 'completed')
+          )
+    """
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(query, (
+                origin.strip(), coordinates["origin_latitude"], coordinates["origin_longitude"],
+                destination.strip(), coordinates["destination_latitude"], coordinates["destination_longitude"],
+                travel_date, departure_time, passenger_count, max_detour_minutes,
+                int(bool(women_only)), int(bool(accessibility_required or accessibility_needs)),
+                json.dumps(accessibility_needs) if accessibility_needs else None,
+                request_id, passenger_id,
+            ))
+            updated = cursor.rowcount == 1
+            if not updated:
+                # MySQL-compatible drivers report zero changed rows when a
+                # user saves the form without changing any values. Confirm
+                # that the listing is still editable before reporting success.
+                cursor.execute(
+                    """
+                    SELECT 1 FROM ride_requests AS r
+                    WHERE r.id = %s AND r.passenger_id = %s
+                      AND r.status = 'open'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM ride_bookings AS b
+                          WHERE b.ride_request_id = r.id
+                            AND b.status IN ('pending', 'confirmed', 'in_progress', 'completed')
+                      )
+                    LIMIT 1
+                    """,
+                    (request_id, passenger_id),
+                )
+                updated = cursor.fetchone() is not None
+        if updated:
+            connection.commit()
+        else:
+            connection.rollback()
+        return updated
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def get_editable_ride_offer(offer_id, driver_id):
+    """Return a driver's open offer only when it has no active or completed booking."""
+    if isinstance(offer_id, bool) or not isinstance(offer_id, int) or offer_id <= 0:
+        raise ValueError("A valid ride offer ID is required.")
+    if isinstance(driver_id, bool) or not isinstance(driver_id, int) or driver_id <= 0:
+        raise ValueError("A valid driver ID is required.")
+
+    query = """
+        SELECT
+            o.id, o.origin_address, o.origin_latitude, o.origin_longitude,
+            o.destination_address, o.destination_latitude, o.destination_longitude,
+            o.travel_date, o.departure_time, o.available_seats,
+            o.max_detour_minutes, o.estimated_total_cost, o.currency,
+            o.women_only, o.accessibility_supported,
+            o.accessibility_capabilities, o.status, o.vehicle_id,
+            v.make AS vehicle_make, v.model AS vehicle_model,
+            v.model_year AS vehicle_model_year, v.colour AS vehicle_colour,
+            v.registration_number AS vehicle_registration_number,
+            v.passenger_capacity AS vehicle_passenger_capacity
+        FROM ride_offers AS o
+        LEFT JOIN vehicles AS v ON v.id = o.vehicle_id
+        WHERE o.id = %s
+          AND o.driver_id = %s
+          AND o.status = 'open'
+          AND NOT EXISTS (
+              SELECT 1 FROM ride_bookings AS b
+              WHERE b.ride_offer_id = o.id
+                AND b.status IN ('pending', 'confirmed', 'in_progress', 'completed')
+          )
+        LIMIT 1
+    """
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(query, (offer_id, driver_id))
+            record = cursor.fetchone()
+            if record:
+                record["accessibility_capabilities"] = decode_accessibility_options(
+                    record.get("accessibility_capabilities")
+                )
+            return record
+    finally:
+        connection.close()
+
+
+def update_ride_offer(
+    offer_id, driver_id, origin, destination,
+    origin_latitude, origin_longitude,
+    destination_latitude, destination_longitude,
+    travel_date, departure_time, available_seats, max_detour_minutes,
+    estimated_total_cost, currency="GBP", women_only=False,
+    accessibility_supported=False, accessibility_capabilities=None,
+    vehicle_id=None,
+):
+    """Update an open driver offer only while no booking is active or completed."""
+    if isinstance(offer_id, bool) or not isinstance(offer_id, int) or offer_id <= 0:
+        raise ValueError("A valid ride offer ID is required.")
+    if isinstance(driver_id, bool) or not isinstance(driver_id, int) or driver_id <= 0:
+        raise ValueError("A valid driver ID is required.")
+    if not isinstance(origin, str) or not origin.strip() or len(origin.strip()) > 255:
+        raise ValueError("A valid starting location is required.")
+    if not isinstance(destination, str) or not destination.strip() or len(destination.strip()) > 255:
+        raise ValueError("A valid destination is required.")
+    if available_seats not in (1, 2, 3, 4, 5) or isinstance(available_seats, bool):
+        raise ValueError("Available seats must be between 1 and 5.")
+    if max_detour_minutes not in (5, 10, 15, 20, 30) or isinstance(max_detour_minutes, bool):
+        raise ValueError("Invalid maximum detour time.")
+    if vehicle_id is not None:
+        _validate_vehicle_id(vehicle_id)
+    try:
+        estimated_total_cost = Decimal(str(estimated_total_cost)).quantize(Decimal("0.01"))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError("Estimated journey cost must be a valid amount.")
+    if not estimated_total_cost.is_finite() or estimated_total_cost <= 0:
+        raise ValueError("Estimated journey cost must be greater than zero.")
+    if not isinstance(currency, str) or len(currency.strip()) != 3 or not currency.strip().isalpha() or not currency.strip().isascii():
+        raise ValueError("Currency must be a three-letter code.")
+
+    coordinates = _validate_coordinates({
+        "origin_latitude": (origin_latitude, -90, 90),
+        "origin_longitude": (origin_longitude, -180, 180),
+        "destination_latitude": (destination_latitude, -90, 90),
+        "destination_longitude": (destination_longitude, -180, 180),
+    })
+    accessibility_capabilities = normalise_accessibility_options(accessibility_capabilities)
+
+    query = """
+        UPDATE ride_offers
+        SET vehicle_id = %s,
+            origin_address = %s,
+            origin_latitude = %s,
+            origin_longitude = %s,
+            destination_address = %s,
+            destination_latitude = %s,
+            destination_longitude = %s,
+            travel_date = %s,
+            departure_time = %s,
+            available_seats = %s,
+            max_detour_minutes = %s,
+            estimated_total_cost = %s,
+            currency = %s,
+            women_only = %s,
+            accessibility_supported = %s,
+            accessibility_capabilities = %s
+        WHERE id = %s
+          AND driver_id = %s
+          AND status = 'open'
+          AND NOT EXISTS (
+              SELECT 1 FROM ride_bookings AS b
+              WHERE b.ride_offer_id = ride_offers.id
+                AND b.status IN ('pending', 'confirmed', 'in_progress', 'completed')
+          )
+    """
+    connection = get_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            if vehicle_id is not None:
+                vehicle = _get_active_driver_vehicle(cursor, vehicle_id, driver_id)
+                if available_seats > vehicle["passenger_capacity"]:
+                    raise ValueError(
+                        "Available seats cannot exceed the selected vehicle's passenger capacity."
+                    )
+            cursor.execute(query, (
+                vehicle_id,
+                origin.strip(), coordinates["origin_latitude"], coordinates["origin_longitude"],
+                destination.strip(), coordinates["destination_latitude"], coordinates["destination_longitude"],
+                travel_date, departure_time, available_seats, max_detour_minutes,
+                estimated_total_cost, currency.strip().upper(), int(bool(women_only)),
+                int(bool(accessibility_supported or accessibility_capabilities)),
+                json.dumps(accessibility_capabilities) if accessibility_capabilities else None,
+                offer_id, driver_id,
+            ))
+            updated = cursor.rowcount == 1
+            if not updated:
+                # A valid no-op edit can report zero changed rows. Verify the
+                # owner's offer remains open and has no active/completed booking.
+                cursor.execute(
+                    """
+                    SELECT 1 FROM ride_offers AS o
+                    WHERE o.id = %s AND o.driver_id = %s
+                      AND o.status = 'open'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM ride_bookings AS b
+                          WHERE b.ride_offer_id = o.id
+                            AND b.status IN ('pending', 'confirmed', 'in_progress', 'completed')
+                      )
+                    LIMIT 1
+                    """,
+                    (offer_id, driver_id),
+                )
+                updated = cursor.fetchone() is not None
+        if updated:
+            connection.commit()
+        else:
+            connection.rollback()
+        return updated
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -1146,6 +1790,120 @@ def get_user_ride_payments(passenger_id):
 
     finally:
         connection.close()
+
+
+def get_driver_ride_payments(driver_id):
+    """Retrieve simulated passenger contributions for offers owned by a driver."""
+    if (
+        isinstance(driver_id, bool)
+        or not isinstance(driver_id, int)
+        or driver_id <= 0
+    ):
+        raise ValueError("A valid driver ID is required.")
+
+    query = """
+        SELECT
+            p.id,
+            p.ride_offer_id,
+            p.ride_request_id,
+            p.driver_id,
+            p.passenger_id,
+            p.passenger_count,
+            p.estimated_total_cost,
+            p.gross_passenger_share,
+            p.service_fee_amount,
+            p.driver_net_amount,
+            p.currency,
+            p.payment_status,
+            p.created_at,
+            p.updated_at,
+            o.origin_address,
+            o.destination_address,
+            o.travel_date,
+            o.departure_time,
+            passenger.display_name AS passenger_name
+        FROM ride_payments AS p
+        INNER JOIN ride_offers AS o
+            ON o.id = p.ride_offer_id
+        INNER JOIN users AS passenger
+            ON passenger.id = p.passenger_id
+        WHERE p.driver_id = %s
+          AND o.driver_id = %s
+        ORDER BY p.created_at DESC, p.id DESC
+    """
+
+    connection = get_db_connection()
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(query, (driver_id, driver_id))
+            return cursor.fetchall()
+
+    finally:
+        connection.close()
+
+
+def get_driver_ride_cost_adjustments(driver_id):
+    """Retrieve passenger adjustment contributions for a driver's offers."""
+    if (
+        isinstance(driver_id, bool)
+        or not isinstance(driver_id, int)
+        or driver_id <= 0
+    ):
+        raise ValueError("A valid driver ID is required.")
+
+    query = """
+        SELECT
+            ap.id AS adjustment_payment_id,
+            ap.adjustment_id,
+            ap.ride_payment_id,
+            ap.ride_request_id,
+            ap.passenger_id,
+            ap.passenger_count,
+            ap.gross_passenger_share,
+            ap.service_fee_amount,
+            ap.driver_net_amount,
+            ap.payment_status,
+            ap.created_at AS passenger_created_at,
+            ap.updated_at AS passenger_updated_at,
+            a.ride_offer_id,
+            a.driver_id,
+            a.incident_type,
+            a.description,
+            a.additional_total_cost,
+            a.currency,
+            a.total_passenger_count,
+            a.driver_share_amount,
+            a.passenger_share_total,
+            a.total_service_fee_amount,
+            a.created_at AS adjustment_created_at,
+            o.origin_address,
+            o.destination_address,
+            o.travel_date,
+            o.departure_time,
+            passenger.display_name AS passenger_name
+        FROM ride_cost_adjustment_passengers AS ap
+        INNER JOIN ride_cost_adjustments AS a
+            ON a.id = ap.adjustment_id
+        INNER JOIN ride_offers AS o
+            ON o.id = a.ride_offer_id
+        INNER JOIN users AS passenger
+            ON passenger.id = ap.passenger_id
+        WHERE a.driver_id = %s
+          AND o.driver_id = %s
+        ORDER BY a.created_at DESC, ap.id DESC
+    """
+
+    connection = get_db_connection()
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(query, (driver_id, driver_id))
+            return cursor.fetchall()
+
+    finally:
+        connection.close()
+
 
         # ==========================================================
 # UNEXPECTED TRIP COST ADJUSTMENTS
@@ -2217,6 +2975,7 @@ def create_ride_booking(ride_request_id, ride_offer_id, passenger_id):
                     r.status,
                     r.women_only,
                     r.accessibility_required,
+                    r.accessibility_needs,
                     p.account_status AS passenger_account_status,
                     p.verification_status AS passenger_verification_status
 
@@ -2269,6 +3028,19 @@ def create_ride_booking(ride_request_id, ride_offer_id, passenger_id):
                     o.status,
                     o.women_only,
                     o.accessibility_supported,
+                    o.accessibility_capabilities,
+                    o.vehicle_id,
+                    v.make AS vehicle_make,
+                    v.model AS vehicle_model,
+                    v.model_year AS vehicle_model_year,
+                    v.colour AS vehicle_colour,
+                    v.passenger_capacity AS vehicle_passenger_capacity,
+                    v.body_type AS vehicle_body_type,
+                    v.luggage_capacity AS vehicle_luggage_capacity,
+                    v.fuel_type AS vehicle_fuel_type,
+                    v.pets_allowed AS vehicle_pets_allowed,
+                    v.bike_rack_available AS vehicle_bike_rack_available,
+                    v.accessibility_features AS vehicle_accessibility_features,
 
                     d.account_status AS driver_account_status,
                     d.verification_status AS driver_student_verification_status,
@@ -2335,7 +3107,22 @@ def create_ride_booking(ride_request_id, ride_offer_id, passenger_id):
             if bool(ride_request.get("women_only")) != bool(ride_offer.get("women_only")):
                 raise ValueError("This ride does not meet the women-only preference.")
 
-            if ride_request.get("accessibility_required") and not ride_offer.get("accessibility_supported"):
+            requested_accessibility = decode_accessibility_options(
+                ride_request.get("accessibility_needs")
+            )
+            declared_capabilities = decode_accessibility_options(
+                ride_offer.get("accessibility_capabilities")
+            )
+            if requested_accessibility is None or declared_capabilities is None:
+                raise ValueError("Accessibility details could not be verified. Please refresh the journey and try again.")
+            if requested_accessibility:
+                if not accessibility_requirements_supported(
+                    requested_accessibility, declared_capabilities
+                ):
+                    raise ValueError(
+                        "This driver offer does not declare every accessibility feature you selected. Contact the driver before booking another journey."
+                    )
+            elif ride_request.get("accessibility_required") and not ride_offer.get("accessibility_supported"):
                 raise ValueError("This driver offer does not support the requested accessibility needs.")
 
             if ride_offer["travel_date"] != ride_request["travel_date"]:
@@ -2977,6 +3764,7 @@ def get_user_ride_request_for_matching(ride_request_id, passenger_id):
                     max_detour_minutes,
                     women_only,
                     accessibility_required,
+                    accessibility_needs,
                     status
                 FROM ride_requests
                 WHERE id = %s
@@ -2987,7 +3775,12 @@ def get_user_ride_request_for_matching(ride_request_id, passenger_id):
                 (ride_request_id, passenger_id),
             )
 
-            return cursor.fetchone()
+            ride_request = cursor.fetchone()
+            if ride_request is not None:
+                ride_request["accessibility_needs"] = decode_accessibility_options(
+                    ride_request.get("accessibility_needs")
+                )
+            return ride_request
 
     finally:
         connection.close()
@@ -3026,6 +3819,20 @@ def get_open_ride_offers_for_matching(travel_date, exclude_driver_id):
                     o.currency,
                     o.women_only,
                     o.accessibility_supported,
+                    o.accessibility_capabilities,
+                    o.vehicle_id,
+                    v.make AS vehicle_make,
+                    v.model AS vehicle_model,
+                    v.model_year AS vehicle_model_year,
+                    v.colour AS vehicle_colour,
+                    v.registration_number AS vehicle_registration_number,
+                    v.passenger_capacity AS vehicle_passenger_capacity,
+                    v.body_type AS vehicle_body_type,
+                    v.luggage_capacity AS vehicle_luggage_capacity,
+                    v.fuel_type AS vehicle_fuel_type,
+                    v.pets_allowed AS vehicle_pets_allowed,
+                    v.bike_rack_available AS vehicle_bike_rack_available,
+                    v.accessibility_features AS vehicle_accessibility_features,
                     CASE
                         WHEN dp.updated_at >= CURRENT_TIMESTAMP - INTERVAL 10 MINUTE
                         THEN COALESCE(dp.is_available, 0)
@@ -3039,6 +3846,9 @@ def get_open_ride_offers_for_matching(travel_date, exclude_driver_id):
                     u.university AS driver_university
 
                 FROM ride_offers o
+
+                LEFT JOIN vehicles v
+                    ON v.id = o.vehicle_id
 
                 JOIN users u
                     ON u.id = o.driver_id
@@ -3071,7 +3881,19 @@ def get_open_ride_offers_for_matching(travel_date, exclude_driver_id):
                 (travel_date, exclude_driver_id),
             )
 
-            return cursor.fetchall()
+            offers = cursor.fetchall()
+            for item in offers:
+                item["accessibility_capabilities"] = decode_accessibility_options(
+                    item.get("accessibility_capabilities")
+                )
+                vehicle_features = item.get("vehicle_accessibility_features")
+                if isinstance(vehicle_features, str):
+                    try:
+                        vehicle_features = json.loads(vehicle_features)
+                    except (TypeError, ValueError):
+                        vehicle_features = []
+                item["vehicle_accessibility_features"] = vehicle_features or []
+            return offers
 
     finally:
         connection.close()

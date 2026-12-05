@@ -233,7 +233,7 @@ Implemented database functionality includes:
 - Transaction handling and rollback on failures.
 - Geographic coordinate validation.
 
-The database includes booking, simulated payment, unexpected-cost adjustment and cancellation-audit structures. These support the current application workflows; women-only preferences, accessibility requirements, rewards and safety-reporting workflows still need dedicated schema and application work.
+The database includes booking, simulated payment, unexpected-cost adjustment and cancellation-audit structures. The current application also supports self-declared women-only matching, detailed accessibility needs matched against driver-declared vehicle/journey capabilities, SmartPoints, notifications, reviews and safety reporting. Accessibility declarations are not independently inspected or certified, so passengers and drivers should confirm practical arrangements before a booking is accepted.
 
 ---
 
@@ -569,14 +569,15 @@ Team members should coordinate API contracts, database changes and shared-file m
 
 ## Database migrations for the current prototype
 
-The updated source archive includes two migrations:
+The source archive includes three migrations:
 
 - `migrations/001_ride_cancellation_events.sql` creates cancellation audit records. This was applied to the project's TiDB database earlier.
-- `migrations/002_student_safety_and_trip_features.sql` adds women-only and accessibility preference columns, trip start/completion timestamps, driver availability, live locations, SmartPoints, reviews, safety reports and notifications.
+- `migrations/002_student_safety_and_trip_features.sql` adds women-only and legacy accessibility flags, trip start/completion timestamps, driver availability, live locations, SmartPoints, reviews, safety reports and notifications.
+- `migrations/003_detailed_accessibility_matching.sql` adds JSON columns for passenger accessibility needs and driver-declared accessibility capabilities.
 
-**Apply migration 002 to the same TiDB database before running the new version of the application. Apply it once only.** Take a database backup or snapshot first. Run the SQL statements in the migration file using the TiDB SQL editor, execute the complete file in order, and check for errors before starting Flask. Do not run it again after it succeeds, because the `ALTER TABLE` statements add columns that should not be added twice.
+**Before deploying this version, check whether migration 003 has already been applied. If not, back up the TiDB database and apply `003_detailed_accessibility_matching.sql` once using the TiDB SQL editor.** Do not rerun a successful migration, because the `ALTER TABLE` statements add columns that must not be added twice. Migration 002 is a separate earlier migration and should not be repeated if it was already applied.
 
-After applying the migration, activate the project virtual environment and run:
+After applying the required migrations, activate the project virtual environment and run:
 
 ```powershell
 python -m pytest -q
