@@ -1,13 +1,16 @@
 (() => {
     "use strict";
 
-    const API_URL = "https://photon.komoot.io/api/";
+    const API_URL = "/api/location/autocomplete";
+    const REVERSE_API_URL = "/api/location/reverse";
     const MIN_QUERY_LENGTH = 3;
     const DEBOUNCE_DELAY = 400;
     const MAX_RESULTS = 6;
     const MAX_CURRENT_LOCATION_ACCURACY_METRES = 1000;
 
     function formatLocation(properties) {
+        if (properties.formatted) return properties.formatted;
+
         const parts = [];
 
         if (properties.name) parts.push(properties.name);
@@ -198,16 +201,25 @@
                         lang: "en"
                     });
                     const response = await fetch(
-                        `https://photon.komoot.io/reverse/?${params.toString()}`,
-                        { headers: { "Accept": "application/json" } }
+                        `${REVERSE_API_URL}?${params.toString()}`,
+                        {
+                            headers: { "Accept": "application/json" },
+                            credentials: "same-origin"
+                        }
                     );
                     if (!response.ok) throw new Error("Reverse geocoding failed.");
 
                     const data = await response.json();
                     const feature = (data.features || [])[0];
                     const properties = feature ? (feature.properties || {}) : {};
+                    const countryCode = String(
+                        properties.country_code || properties.countrycode || ""
+                    ).toLowerCase();
                     const country = String(properties.country || "").toLowerCase();
-                    if (country && country !== "united kingdom") {
+                    if (
+                        (countryCode && countryCode !== "gb") ||
+                        (!countryCode && country && country !== "united kingdom" && country !== "uk")
+                    ) {
                         throw new Error("The device location was outside the supported area.");
                     }
                     const label = formatLocation(properties);
@@ -322,7 +334,8 @@
                         signal: abortController.signal,
                         headers: {
                             "Accept": "application/json"
-                        }
+                        },
+                        credentials: "same-origin"
                     }
                 );
 

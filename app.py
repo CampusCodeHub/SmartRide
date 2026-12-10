@@ -77,7 +77,9 @@ from services.geocoding import (
     GeocodingConfigurationError,
     GeocodingError,
     LocationNotFoundError,
+    autocomplete_locations,
     geocode_address,
+    reverse_geocode_coordinates,
 )
 
 
@@ -1049,6 +1051,68 @@ def health():
         "application": "SmartRide",
         "status": "healthy",
     })
+
+
+@app.route("/api/location/autocomplete", methods=["GET"])
+def location_autocomplete():
+    """Proxy location suggestions through the server; never expose the Geoapify key."""
+    query = request.args.get("q", "").strip()
+
+    if len(query) < 3:
+        return jsonify({"features": []}), 200
+    if len(query) > 150:
+        return jsonify({"error": "Location search must be 150 characters or fewer."}), 400
+
+    try:
+        result = autocomplete_locations(query, country_codes="gb", limit=6)
+        return jsonify(result), 200
+    except GeocodingConfigurationError:
+        app.logger.error("Geoapify autocomplete is not configured correctly.")
+        return jsonify({
+            "error": "Location search is not configured correctly. Please try again later."
+        }), 503
+    except GeocodingError as error:
+        app.logger.warning("Geoapify autocomplete failed: %s", str(error))
+        return jsonify({
+            "error": "Location suggestions are temporarily unavailable. Please try again."
+        }), 503
+    except Exception:
+        app.logger.exception("Unexpected location autocomplete failure.")
+        return jsonify({
+            "error": "Unable to load location suggestions right now."
+        }), 500
+
+
+@app.route("/api/location/reverse", methods=["GET"])
+def location_reverse():
+    """Reverse-geocode device coordinates through the server-side Geoapify key."""
+    latitude = request.args.get("lat")
+    longitude = request.args.get("lon")
+
+    try:
+        result = reverse_geocode_coordinates(
+            latitude,
+            longitude,
+            country_codes="gb",
+        )
+        return jsonify(result), 200
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except GeocodingConfigurationError:
+        app.logger.error("Geoapify reverse geocoding is not configured correctly.")
+        return jsonify({
+            "error": "Location lookup is not configured correctly. Please try again later."
+        }), 503
+    except GeocodingError as error:
+        app.logger.warning("Geoapify reverse geocoding failed: %s", str(error))
+        return jsonify({
+            "error": "Unable to convert your device location into an address right now."
+        }), 503
+    except Exception:
+        app.logger.exception("Unexpected reverse geocoding failure.")
+        return jsonify({
+            "error": "Unable to look up your device location right now."
+        }), 500
 
 
 # =========================================
