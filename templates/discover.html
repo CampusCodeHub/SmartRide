@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Play thoughtful daily puzzles, explore knowledge and discover places around your SmartRide destination.">
+  <meta name="theme-color" content="#101a20">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/discover.css') }}">
+  <script defer src="{{ url_for('static', filename='js/discover.js') }}"></script>
+  <title>Discover | SmartRide</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
+</head>
+<body class="journey-page discover-page">
+<header class="site-header journey-header"><nav class="navbar" aria-label="Main navigation">
+  <a class="brand journey-brand" href="/"><span class="brand-icon">S</span><span>smart<span class="brand-highlight">ride.</span></span></a>
+  <div class="nav-links"><a href="{{ url_for('find_ride') }}">Find a ride</a><a href="{{ url_for('offer_ride') }}">Offer a ride</a><a href="{{ url_for('dashboard') }}">Dashboard</a><a class="discover-nav-active" href="{{ url_for('discover.discover_home') }}">Discover</a></div>
+  <a class="nav-button journey-home-button" href="/">Home <span aria-hidden="true">↗</span></a>
+</nav></header>
+<main class="discover-main">
+  <section class="discover-hero">
+    <div class="discover-hero-copy"><span class="eyebrow">SMART RIDE DISCOVER</span><h1>A little curiosity<br><span>goes a long way.</span></h1><p>Make the in-between moments count. Play a daily puzzle, explore the world through bite-sized knowledge, or find somewhere interesting near your destination.</p>
+      <div class="discover-hero-links"><a href="#play" class="discover-action">Play today's challenge</a><a href="#explore" class="discover-text-link">Find somewhere to go ↓</a></div>
+    </div>
+    <div class="discover-hero-art" aria-hidden="true"><div class="discover-orbit orbit-one"></div><div class="discover-orbit orbit-two"></div><div class="discover-art-core"><span>SR</span></div><span class="discover-art-tag tag-one">WORD</span><span class="discover-art-tag tag-two">WORLD</span><span class="discover-art-tag tag-three">WONDER</span></div>
+  </section>
+
+  <section class="discover-section" id="play">
+    <div class="discover-section-heading"><div><span class="eyebrow">PLAY & THINK</span><h2>Today's challenges</h2><p>Short, satisfying puzzles with a little bit of a learning curve.</p></div><span class="discover-date" data-discover-date></span></div>
+    <div class="discover-games-grid">
+      <section class="discover-panel discover-word-panel" data-discover-puzzle>
+        <div class="discover-panel-head"><div><span class="discover-kicker">DAILY WORD</span><h3>The five-letter word</h3></div><span class="discover-chip">6 attempts</span></div>
+        <p class="discover-muted">Guess a five-letter word. Green is in the right place; amber belongs elsewhere; grey isn't in the word.</p>
+        <div class="discover-board" data-word-board aria-label="Word puzzle board"></div>
+        <form class="discover-guess-form" data-word-form autocomplete="off"><label class="sr-only" for="discover-word-guess">Enter a five-letter guess</label><input id="discover-word-guess" data-word-input maxlength="5" minlength="5" pattern="[A-Za-z]{5}" placeholder="Enter a word" aria-label="Your five-letter guess"><button class="discover-action" type="submit">Submit guess</button></form>
+        <p class="discover-feedback" data-word-feedback role="status" aria-live="polite">Loading today's puzzle…</p>
+        <div class="discover-legend"><span><i class="legend-correct"></i>Correct</span><span><i class="legend-present"></i>Wrong place</span><span><i class="legend-absent"></i>Not included</span></div>
+      </section>
+      <section class="discover-panel discover-atlas-panel" data-atlas-challenge>
+        <div class="discover-panel-head"><div><span class="discover-kicker">ATLAS CHALLENGE</span><h3>One question. One world.</h3></div><span class="discover-chip">Daily quiz</span></div>
+        <div class="atlas-question-number">FIELD NOTES <span> / 01</span></div>
+        <h4 data-atlas-question>Loading today's geography question…</h4>
+        <div class="atlas-choices" data-atlas-choices></div>
+        <p class="discover-feedback" data-atlas-feedback role="status" aria-live="polite"></p>
+        <p class="discover-muted atlas-footnote">From city landmarks to the edges of the map. No time limit.</p>
+      </section>
+    </div>
+  </section>
+
+  <section class="discover-section" id="knowledge">
+    <div class="discover-section-heading"><div><span class="eyebrow">THE CURIOSITY CABINET</span><h2>Knowledge worth sharing.</h2><p>Short reads across geography, history, science, nature and technology.</p></div></div>
+    <aside class="discover-fact-card discover-fact-card-large" data-fact-of-day>
+      <span class="discover-fact-symbol" aria-hidden="true">✦</span>
+      <div><span class="discover-kicker">TODAY'S CURIOSITY</span><h3 data-fact-title>One interesting thing…</h3><p data-fact-text>Loading today's fact.</p></div>
+    </aside>
+    <div class="discover-category-tabs" role="group" aria-label="Filter knowledge topics"><button type="button" class="active" data-knowledge-filter="all">All topics</button><button type="button" data-knowledge-filter="geography">Geography</button><button type="button" data-knowledge-filter="history">History</button><button type="button" data-knowledge-filter="science">Science</button><button type="button" data-knowledge-filter="nature">Nature</button><button type="button" data-knowledge-filter="technology">Technology</button></div>
+    <div class="discover-knowledge-grid" data-knowledge-grid>
+      {% for article in knowledge_articles %}
+      <article class="discover-knowledge-card" data-knowledge-card data-category="{{ article.category }}">
+        <div class="knowledge-card-top"><span class="knowledge-icon" aria-hidden="true">{{ article.icon }}</span><span class="discover-kicker">{{ article.category_label }}</span></div>
+        <h3>{{ article.title }}</h3><p>{{ article.subtitle }}</p>
+        <div class="knowledge-card-footer"><span>{{ article.read_time }}</span><button type="button" data-article-open="{{ article.id }}">Read the field note ↗</button></div>
+        <div class="knowledge-article-body" data-article-body="{{ article.id }}" hidden>{% for paragraph in article.body %}<p>{{ paragraph }}</p>{% endfor %}</div>
+      </article>
+      {% endfor %}
+    </div>
+    <dialog class="discover-article-dialog" data-article-dialog aria-labelledby="article-dialog-title"><div class="article-dialog-head"><span class="eyebrow">FIELD NOTE</span><button type="button" data-article-close aria-label="Close article">×</button></div><h2 id="article-dialog-title" data-article-title></h2><div data-article-content></div></dialog>
+  </section>
+
+  <section class="discover-section" id="explore">
+    <div class="discover-section-heading"><div><span class="eyebrow">DESTINATION DISCOVERY</span><h2>Make the most of where you're going.</h2><p>Explore nearby parks, museums, cafés and cultural places. This is optional and doesn't alter your ride booking.</p></div></div>
+    <section class="discover-panel discover-explore-panel">
+      <form class="discover-place-form discover-place-form-large" data-place-form>
+        <div class="discover-place-input-wrap"><label for="discover-destination">Enter your destination</label><input id="discover-destination" data-place-destination maxlength="120" value="{{ initial_destination }}" placeholder="e.g. Edinburgh city centre, EH1" autocomplete="street-address"><small>Search a campus, town, landmark or full address in the UK.</small></div>
+        <div class="discover-place-controls"><label for="discover-radius">Explore within</label><select id="discover-radius" data-place-radius><option value="2">2 km</option><option value="5" selected>5 km</option><option value="10">10 km</option></select><button type="submit" class="discover-action">Find places ↗</button></div>
+      </form>
+      <div class="discover-place-toolbar"><p data-place-feedback class="discover-feedback" role="status" aria-live="polite">Search for places when you're ready.</p><div class="discover-place-filters" data-place-filters hidden><button class="active" type="button" data-place-filter="all">All</button><button type="button" data-place-filter="Landmark">Landmarks</button><button type="button" data-place-filter="Museum">Museums</button><button type="button" data-place-filter="Park or green space">Parks</button><button type="button" data-place-filter="Café">Cafés</button><button type="button" data-place-filter="Culture and arts">Culture</button></div></div>
+      <div class="discover-place-results discover-place-results-large" data-place-results aria-live="polite"></div>
+      <p class="discover-attribution">Place data provided by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> and <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>. Details can change; check the venue's own information before travelling.</p>
+    </section>
+  </section>
+  <section class="discover-bottom-note"><span>✦</span><p>Curiosity is a good travel companion.</p></section>
+</main>
+<footer class="journey-footer"><a class="brand journey-brand" href="/"><span class="brand-icon">S</span><span>smart<span class="brand-highlight">ride.</span></span></a><p>Student journeys, made smarter.</p><span>SmartRide MSc project · Under development</span></footer>
+</body>
+</html>

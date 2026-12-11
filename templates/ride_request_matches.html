@@ -18,6 +18,8 @@
         src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
     </script>
     <script defer src="{{ url_for('static', filename='js/ride-request-matches.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/discover.js') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/discover.css') }}">
 
     <title>Find Driver Offers | SmartRide</title>
 
@@ -261,6 +263,8 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
 </head>
 
 <body class="journey-page request-matches-page">
@@ -285,6 +289,53 @@
     </header>
 
     <main class="request-matches-main">
+        <section class="discover-waiting" aria-labelledby="discover-waiting-title">
+            <div class="discover-waiting-heading">
+                <span class="eyebrow">SMART RIDE DISCOVER</span>
+                <h2 id="discover-waiting-title">Make the wait worthwhile.</h2>
+                <p>Try a daily word puzzle or explore interesting places around your destination while you check for compatible rides.</p>
+            </div>
+            <div class="discover-waiting-grid">
+                <section class="discover-panel discover-word-panel" data-discover-puzzle>
+                    <div class="discover-panel-head">
+                        <div><span class="discover-kicker">DAILY CHALLENGE</span><h3>The five-letter word</h3></div>
+                        <span class="discover-chip">6 attempts</span>
+                    </div>
+                    <p class="discover-muted">Guess the word. Green means correct place, amber means it belongs elsewhere.</p>
+                    <div class="discover-board" data-word-board aria-label="Word puzzle board"></div>
+                    <form class="discover-guess-form" data-word-form autocomplete="off">
+                        <label class="sr-only" for="waiting-word-guess">Enter a five-letter guess</label>
+                        <input id="waiting-word-guess" data-word-input maxlength="5" minlength="5" pattern="[A-Za-z]{5}" placeholder="Your guess" aria-label="Your five-letter guess" inputmode="text">
+                        <button type="submit" class="discover-action">Guess</button>
+                    </form>
+                    <p class="discover-feedback" data-word-feedback role="status" aria-live="polite">Loading today's puzzle…</p>
+                    <div class="discover-inline-actions"><a href="{{ url_for('discover.discover_home', destination=request.args.get('destination', '')) }}">Open all challenges and knowledge →</a></div>
+                </section>
+                <section class="discover-panel discover-place-panel">
+                    <div class="discover-panel-head">
+                        <div><span class="discover-kicker">DESTINATION IDEAS</span><h3>What's around there?</h3></div>
+                        <span class="discover-chip">Nearby places</span>
+                    </div>
+                    <p class="discover-muted">Find parks, museums, cafés and cultural spots close to where you're heading.</p>
+                    <form class="discover-place-form" data-place-form>
+                        <label for="waiting-destination">Destination</label>
+                        <input id="waiting-destination" data-place-destination maxlength="120" value="{{ request.args.get('destination', '') }}" placeholder="e.g. Edinburgh city centre" autocomplete="street-address">
+                        <div class="discover-place-controls">
+                            <label for="waiting-radius">Explore within</label>
+                            <select id="waiting-radius" data-place-radius><option value="2">2 km</option><option value="5" selected>5 km</option><option value="10">10 km</option></select>
+                            <button type="submit" class="discover-action">Explore places</button>
+                        </div>
+                    </form>
+                    <p class="discover-feedback" data-place-feedback role="status" aria-live="polite">Search when you're ready. This does not change your ride destination.</p>
+                    <div class="discover-place-results" data-place-results aria-live="polite"></div>
+                    <div class="discover-inline-actions"><a href="{{ url_for('discover.discover_home', destination=request.args.get('destination', '')) }}#explore">Explore more with Discover →</a></div>
+                </section>
+            </div>
+            <aside class="discover-fact-card" data-fact-of-day>
+                <span class="discover-fact-symbol" aria-hidden="true">✦</span>
+                <div><span class="discover-kicker">A MOMENT OF CURIOSITY</span><h3 data-fact-title>One interesting thing…</h3><p data-fact-text>Loading today's fact.</p></div>
+            </aside>
+        </section>
         <section class="request-matches-heading">
             <span class="eyebrow">PASSENGER MATCHING</span>
             <h1>Find a ride that <span>fits your journey.</span></h1>

@@ -753,6 +753,8 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
 </head>
 
 <body class="journey-page">
@@ -1005,7 +1007,8 @@
                 <p class="cost-sharing-intro">
                     Review the estimated journey cost, individual passenger
                     contributions and the SmartRide service fee for the
-                    selected passenger group.
+                    selected passenger group. The fee is deducted from
+                    passenger contributions when calculating your net amount.
                 </p>
 
                 <!-- GROUP COST SUMMARY POPULATED BY JAVASCRIPT -->
@@ -1030,10 +1033,12 @@
 
                 <div class="cost-sharing-notice">
                     <strong>Demo payment information</strong><br>
-                    All contributions and service fees are estimates for
-                    the SmartRide academic prototype. Payment statuses
-                    are simulated. No real money is collected, and no
-                    payment card information is required.
+                    Passenger contributions are calculated as an equal share
+                    of the estimated trip cost across the driver and selected
+                    passenger seats. The 5% fee is withheld from each passenger
+                    contribution when calculating the amount attributed to you;
+                    it is not added on top of the passenger share. Amounts and
+                    payment statuses are simulated. No real money is collected.
                 </div>
 
             </section>

@@ -34,6 +34,8 @@
         defer
         src="{{ url_for('static', filename='js/clerk-auth.js') }}">
     </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
 </head>
 
 <body class="home-page">
@@ -50,6 +52,7 @@
                 <a href="{{ url_for('find_ride') }}">Find a ride</a>
                 <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
                 <a href="{{ url_for('dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('discover.discover_home') }}">Discover</a>
                 <a href="#features">Features</a>
             </div>
 
@@ -557,8 +560,7 @@
                     <span class="feature-number">03 / SHARE</span>
                     <h3>Fairer travel costs</h3>
                     <p>
-                        Understand estimated shared journey costs
-                        before deciding whether a match works for you.
+                        Review an indicative per-seat contribution and how selected passengers share an estimated trip cost.
                     </p>
                     <span class="feature-card-arrow">↗</span>
                 </article>
@@ -578,6 +580,51 @@
 
         </section>
 
+
+        <!-- STUDENT VALUE: PASSENGERS AND DRIVERS -->
+        <section class="sr-student-value-section" id="student-travel-value" aria-labelledby="sr-student-value-title">
+            <div class="sr-student-value-heading">
+                <span class="eyebrow">GOOD FOR BOTH SIDES</span>
+                <h2 id="sr-student-value-title">One planned journey. A fairer way to share the cost.</h2>
+                <p>SmartRide is for students who are already travelling in a direction and want to make spare seats useful.</p>
+            </div>
+            <div class="sr-student-value-grid">
+                <article class="sr-student-value-card">
+                    <span class="sr-value-index">FOR PASSENGERS / 01</span>
+                    <h3>Make the journey more affordable.</h3>
+                    <ul>
+                        <li>Find students with compatible routes and travel times.</li>
+                        <li>Review pickup detours, available seats and indicative costs before requesting a booking.</li>
+                        <li>Share a planned car journey rather than paying the full estimated trip cost alone.</li>
+                    </ul>
+                    <p class="sr-value-footnote">The displayed contribution is an estimate, not a guaranteed saving. Compare it with public transport and other options before deciding.</p>
+                </article>
+                <article class="sr-student-value-card">
+                    <span class="sr-value-index">FOR DRIVERS / 02</span>
+                    <h3>Put spare seats to work.</h3>
+                    <ul>
+                        <li>Publish a journey you already intend to make.</li>
+                        <li>Choose how many seats to share and the extra detour time you can accept.</li>
+                        <li>See the estimated net contribution from selected passengers after the prototype fee deduction.</li>
+                    </ul>
+                    <p class="sr-value-footnote">Passenger contributions may offset some trip expenses; they are not guaranteed income and depend on accepted bookings and actual costs.</p>
+                </article>
+            </div>
+            <article class="sr-cost-example" aria-labelledby="sr-cost-example-title">
+                <div class="sr-cost-example-copy">
+                    <span class="eyebrow">A SIMPLE EXAMPLE</span>
+                    <h3 id="sr-cost-example-title">What could a shared £40 journey look like?</h3>
+                    <p>Assume the driver offers three passenger seats and all three are selected. The estimated £40 trip cost is split across four people.</p>
+                </div>
+                <div class="sr-cost-example-metrics">
+                    <div><span>Passenger contribution per seat</span><strong>£10.00</strong></div>
+                    <div><span>5% fee withheld per passenger</span><strong>£0.50</strong></div>
+                    <div><span>Driver net recovery from 3 passengers</span><strong>£28.50</strong></div>
+                    <div class="sr-cost-example-total"><span>Driver's estimated remaining cost</span><strong>£11.50</strong></div>
+                </div>
+                <p class="sr-cost-example-note">Illustration only, not a quote or a saving guarantee. The calculation assumes all three seats are filled and the estimate is accurate. The service fee is deducted from passenger contributions when calculating the driver's net amount. SmartRide's payments are simulated; no real money moves in this prototype.</p>
+            </article>
+        </section>
 
         <!-- HOW IT WORKS -->
         <section class="how-section modern-how-section" id="how-it-works">
@@ -604,8 +651,8 @@
                     <div class="step-line"></div>
                     <h3>Explore your matches</h3>
                     <p>
-                        Review potential groups, pickup plans
-                        and estimated costs.
+                        Review route compatibility, pickup plans,
+                        seat availability and indicative cost shares.
                     </p>
                 </article>
 

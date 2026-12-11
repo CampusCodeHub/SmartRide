@@ -85,6 +85,10 @@ from services.geocoding import (
 
 app = Flask(__name__)
 
+from services.discover import discover_bp
+
+app.register_blueprint(discover_bp)
+
 
 # =========================================
 # TEMPLATE CONFIGURATION

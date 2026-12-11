@@ -1008,6 +1008,8 @@
         }
 
 </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
 </head>
 
 <body class="journey-page">
@@ -1023,6 +1025,7 @@
             <div class="nav-links">
                 <a href="{{ url_for('find_ride') }}">Find a ride</a>
                 <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
+                <a href="{{ url_for('discover.discover_home') }}">Discover</a>
             </div>
 
             <a class="nav-button journey-home-button" href="/">
@@ -1360,7 +1363,7 @@
                             {% if ride.status in ['open', 'booking_pending', 'booked'] %}
                                 <div class="dashboard-item-actions">
                                     {% if ride.status == 'open' %}
-                                        <a class="button button-primary" href="{{ url_for('ride_request_match_page', request_id=ride.id) }}">
+                                        <a class="button button-primary" href="{{ url_for('ride_request_match_page', request_id=ride.id, destination=ride.destination_address) }}">
                                             Find driver offers →
                                         </a>
                                         <a class="button button-secondary" href="{{ url_for('find_ride', edit_id=ride.id) }}">

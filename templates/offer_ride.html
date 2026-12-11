@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261205-no-ip-location') }}?v=20261205-location2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261205">
 
     <title>Offer a Ride | SmartRide</title>
 
@@ -33,7 +33,7 @@
     <!-- Location autocomplete -->
     <script
         defer
-        src="{{ url_for('static', filename='js/location-autocomplete.js', v='20261205-no-ip-location') }}?v=20261205-location2">
+        src="{{ url_for('static', filename='js/location-autocomplete.js') }}?v=20261205">
     </script>
 
     <!-- Authenticated ride offer submission -->
@@ -41,6 +41,9 @@
         defer
         src="{{ url_for('static', filename='js/offer-ride.js') }}?v=20261205">
     </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/offer-cost-estimator.js') }}"></script>
 </head>
 
 <body class="journey-page">
@@ -58,6 +61,7 @@
                 <a href="{{ url_for('find_ride') }}">Find a ride</a>
                 <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
                 <a href="{{ url_for('dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('discover.discover_home') }}">Discover</a>
             </div>
 
             <a class="nav-button journey-home-button" href="/">
@@ -358,6 +362,26 @@
 
                     </div>
 
+                    <section class="sr-cost-estimator full-width" data-cost-estimator aria-labelledby="sr-cost-estimator-title">
+                        <div class="sr-cost-estimator-heading">
+                            <span class="sr-cost-icon" aria-hidden="true">£</span>
+                            <div>
+                                <span class="eyebrow">LIVE COST PREVIEW</span>
+                                <h3 id="sr-cost-estimator-title">See how sharing could offset your trip</h3>
+                            </div>
+                        </div>
+                        <p class="sr-cost-intro">An illustration using your estimated total cost and the passenger seats you make available.</p>
+                        <div class="sr-cost-grid" aria-live="polite" aria-atomic="true">
+                            <div><span>Estimated share per person</span><strong data-cost-per-seat>—</strong></div>
+                            <div><span>5% fee withheld per passenger</span><strong data-cost-fee>—</strong></div>
+                            <div><span>Net recovery per filled seat</span><strong data-cost-net-seat>—</strong></div>
+                            <div class="sr-cost-highlight"><span>Potential total net recovery</span><strong data-cost-net-total>—</strong></div>
+                            <div><span>Estimated cost left for you</span><strong data-cost-remaining>—</strong></div>
+                        </div>
+                        <p class="sr-cost-driver-note" data-cost-driver-note>Enter a trip estimate to see an example. Your own seat is included in the equal split.</p>
+                        <p class="sr-cost-disclaimer">Illustrative only: this assumes every advertised passenger seat is filled. The final group share is recalculated from the passengers actually selected. The 5% fee is deducted from passenger contributions when calculating your net amount; it is not added on top of their displayed share. No real payments are processed in this prototype.</p>
+                    </section>
+
                     <div class="journey-field full-width preference-fields">
                         <label class="preference-option">
                             <input type="checkbox" name="women_only" value="1"
@@ -401,9 +425,10 @@
 
                     <p>
                         Your ride offer will be saved to SmartRide.
-                        The estimated journey cost will be used to calculate
-                        indicative passenger contributions and a transparent
-                        service fee after matching. No real payment is collected.
+                        The estimated journey cost is split across the driver and selected
+                        passenger seats. You can preview the calculation above;
+                        the final share is recalculated for the confirmed group.
+                        Payment statuses are simulated and no real money is collected.
                     </p>
 
                 </div>
@@ -435,8 +460,7 @@
                 <h2>You're driving. Make the journey count.</h2>
 
                 <p class="journey-side-description">
-                    Share your planned route with fellow students
-                    travelling in the same direction.
+                    Share a journey you already plan to make. Fellow students can join suitable spare seats, helping offset some of your trip cost.
                 </p>
 
 
@@ -449,7 +473,7 @@
                         <strong>Share available seats</strong>
 
                         <p>
-                            Tell students how many passengers you can accommodate.
+                            Offer only the spare seats you are comfortable sharing; the selected vehicle's capacity is enforced.
                         </p>
                     </div>
 
@@ -465,7 +489,7 @@
                         <strong>Stay in control</strong>
 
                         <p>
-                            Set the additional travel time you are comfortable with.
+                            Keep control of your route, departure time and acceptable pickup detour.
                         </p>
                     </div>
 
@@ -481,7 +505,7 @@
                         <strong>Transparent cost sharing</strong>
 
                         <p>
-                            Give passengers an estimated journey cost before they join your ride.
+                            Passengers see an indicative contribution. Your net amount is shown after the prototype's 5% fee deduction.
                         </p>
                     </div>
 

@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261205-no-ip-location') }}?v=20261205-location2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
     <title>Find a Ride | SmartRide</title>
 
@@ -22,7 +22,9 @@
     </script>
 
     <script defer src="{{ url_for('static', filename='js/journey-auth.js') }}"></script>
-    <script defer src="{{ url_for('static', filename='js/location-autocomplete.js', v='20261205-no-ip-location') }}?v=20261205-location2"></script>
+    <script defer src="{{ url_for('static', filename='js/location-autocomplete.js') }}?v=20261205"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
 </head>
 
 <body class="journey-page">
@@ -39,6 +41,7 @@
     <a href="{{ url_for('find_ride') }}">Find a ride</a>
     <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
     <a href="{{ url_for('dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('discover.discover_home') }}">Discover</a>
 </div>
 
             <a class="nav-button journey-home-button" href="/">
@@ -265,8 +268,8 @@
 
                 <p class="journey-side-description">
                     SmartRide is designed to help students explore shared
-                    journeys with practical pickup plans and transparent
-                    estimated costs.
+                    journeys with practical pickup plans and an indicative
+                    per-seat cost before you request a booking.
                 </p>
 
                 <div class="journey-benefit">
@@ -289,7 +292,7 @@
                     <span class="benefit-check">✓</span>
                     <div>
                         <strong>Cost transparency</strong>
-                        <p>Explore estimated shared travel costs as the platform develops.</p>
+                        <p>Review the driver's estimated trip cost and an illustrative share for your group before requesting a seat.</p>
                     </div>
                 </div>
 

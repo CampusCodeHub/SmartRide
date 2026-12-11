@@ -14,6 +14,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
     <title>Your Journey | SmartRide</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
 </head>
 
 <body class="journey-page results-page">
@@ -197,7 +199,7 @@
                 {% if saved %}
                     <a
                         class="results-home-button"
-                        href="{{ url_for('ride_request_match_page', request_id=journey.request_id) }}">
+                        href="{{ url_for('ride_request_match_page', request_id=journey.request_id, destination=journey.destination) }}">
                         Find compatible driver offers →
                     </a>
                 {% else %}

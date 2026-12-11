@@ -225,11 +225,47 @@
             `${match.passenger_max_detour_minutes ?? "Not set"} min`
         );
 
+        // Conservative illustration for this request plus the driver only.
+        // A larger group selected by the driver can change the final per-seat share.
+        let costEstimate = null;
+        const estimatedTripCost = Number(match.estimated_total_cost);
+        const requestedSeats = Math.max(1, Number(match.passenger_count) || 1);
+        if (Number.isFinite(estimatedTripCost) && estimatedTripCost > 0) {
+            const perSeatEstimate = Math.round(
+                (estimatedTripCost / (requestedSeats + 1) + Number.EPSILON) * 100
+            ) / 100;
+            const groupEstimate = Math.round(
+                (perSeatEstimate * requestedSeats + Number.EPSILON) * 100
+            ) / 100;
+            const formatter = new Intl.NumberFormat("en-GB", {
+                style: "currency", currency: match.currency || "GBP"
+            });
+            costEstimate = createElement("section", "request-match-cost-estimate");
+            const costLabel = createElement("span", "request-match-cost-label", "Indicative cost for your request");
+            const costAmounts = createElement("div", "request-match-cost-amounts");
+            const perSeat = createElement("div", "");
+            perSeat.append(
+                createElement("span", "", "Estimated per seat"),
+                createElement("strong", "", formatter.format(perSeatEstimate))
+            );
+            const groupTotal = createElement("div", "");
+            groupTotal.append(
+                createElement("span", "", `Your group · ${requestedSeats} passenger seat${requestedSeats === 1 ? "" : "s"}`),
+                createElement("strong", "", formatter.format(groupEstimate))
+            );
+            costAmounts.append(perSeat, groupTotal);
+            costEstimate.append(
+                costLabel,
+                costAmounts,
+                createElement("p", "", "Illustration assumes only your request and the driver are selected. A larger selected group can change the final share. The 5% prototype fee is deducted from the driver's net amount, not added to your contribution. No real payment is collected.")
+            );
+        }
+
         const explanation = createElement(
             "p",
             "request-match-explanation",
             match.explanation ||
-                "Review the route and detour information before requesting a booking."
+                "Review the route and detour information before requesting a booking. Any cost shown is an illustration for your group plus the driver; a larger selected group can change the final share."
         );
 
         const actions = createElement("div", "request-match-actions");
@@ -269,6 +305,7 @@
             driverMeta,
             route,
             metrics,
+            ...(costEstimate ? [costEstimate] : []),
             explanation,
             actions
         );
