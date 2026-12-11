@@ -3484,24 +3484,8 @@ textarea {
 .location-current-status[data-state="success"] { color: #26734f; }
 .location-current-status[data-state="warning"] { color: #8a5b16; }
 .location-current-status[data-state="info"] { color: #526c62; }
-    display: inline-flex;
-    align-items: center;
-    min-height: 32px;
-    margin-top: 5px;
-    padding: 4px 0;
-    border: 0;
-    background: transparent;
-    color: #326f50;
-    font: inherit;
-    font-size: .79rem;
-    font-weight: 700;
-    text-align: left;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    cursor: pointer;
-}
 
-
+.use-current-location:focus-visible {
     outline: 2px solid #326f50;
     outline-offset: 3px;
     border-radius: 4px;
