@@ -1,0 +1,3901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Your SmartRide student travel dashboard.">
+    <meta name="theme-color" content="#101a20">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+    >
+
+    <link
+        rel="stylesheet"
+        href="{{ url_for('static', filename='css/style.css') }}"
+    >
+
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        crossorigin=""
+    >
+
+    <!-- Clerk authentication -->
+    <script
+        defer
+        crossorigin="anonymous"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/ui@1/dist/ui.browser.js">
+    </script>
+
+    <script
+        defer
+        crossorigin="anonymous"
+        data-clerk-publishable-key="{{ clerk_publishable_key }}"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
+    </script>
+
+    <title>My Dashboard | SmartRide</title>
+
+    <style>
+        .dashboard-main {
+            width: min(1100px, 92%);
+            margin: 55px auto 90px;
+        }
+
+        /* Dashboard heading */
+
+        .dashboard-heading {
+            margin-bottom: 35px;
+        }
+
+        .dashboard-heading h1 {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: clamp(2rem, 5vw, 3rem);
+            margin: 12px 0;
+            color: #17252c;
+        }
+
+        .dashboard-heading h1 span {
+            color: #36c99b;
+        }
+
+        .dashboard-heading p {
+            color: #82939a;
+            line-height: 1.7;
+        }
+
+        .dashboard-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 24px;
+        }
+
+        /* Statistics */
+
+        .dashboard-stats {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px;
+            margin-bottom: 45px;
+        }
+
+        .dashboard-stat {
+            padding: 25px;
+            border: 1px solid rgba(255,255,255,.08);
+            border-radius: 20px;
+            background: #17252c;
+            box-shadow: 0 8px 25px rgba(16,26,32,.05);
+        }
+
+        .dashboard-stat p {
+            color: #b7c7ce;
+            margin: 0 0 12px;
+        }
+
+        .dashboard-stat strong {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 2.5rem;
+            color: #36c99b;
+        }
+
+        /* Sections */
+
+        .dashboard-section {
+            margin-top: 45px;
+        }
+
+        .dashboard-section h2 {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 1.6rem;
+            color: #17252c;
+            margin-bottom: 20px;
+        }
+
+        .dashboard-list {
+            display: grid;
+            gap: 18px;
+        }
+
+        /* Modern journey card */
+
+        .dashboard-item {
+            position: relative;
+            padding: 24px;
+            border: 1px solid rgba(255,255,255,.08);
+            border-radius: 20px;
+            background: #17252c;
+            color: #e8f0f3;
+            box-shadow: 0 8px 24px rgba(16,26,32,.06);
+            transition: transform .2s ease, box-shadow .2s ease;
+        }
+
+        .dashboard-item:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 14px 32px rgba(16,26,32,.14);
+        }
+
+        .dashboard-item-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 25px;
+        }
+
+        .dashboard-item-label {
+            color: #aabac2;
+            font-size: .76rem;
+            font-weight: 700;
+            letter-spacing: 1.3px;
+            text-transform: uppercase;
+        }
+
+        .dashboard-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 7px 12px;
+            border-radius: 30px;
+            background: rgba(54,201,155,.13);
+            color: #54ddb0;
+            font-size: .78rem;
+            font-weight: 700;
+            text-transform: capitalize;
+            white-space: nowrap;
+        }
+
+        .dashboard-status::before {
+            content: "";
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #54ddb0;
+        }
+
+        /* Pickup and destination */
+
+        .dashboard-route {
+            display: grid;
+            grid-template-columns: 24px minmax(0, 1fr);
+            column-gap: 15px;
+        }
+
+        .route-visual {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding-top: 4px;
+        }
+
+        .route-dot {
+            width: 12px;
+            height: 12px;
+            border: 3px solid #36c99b;
+            border-radius: 50%;
+            background: #17252c;
+            flex-shrink: 0;
+        }
+
+        .route-dot.destination {
+            border-radius: 3px;
+            background: #36c99b;
+        }
+
+        .route-line {
+            width: 2px;
+            height: 43px;
+            background: linear-gradient(
+                to bottom,
+                #36c99b,
+                #50636a
+            );
+        }
+
+        .route-details {
+            min-width: 0;
+        }
+
+        .route-point {
+            min-height: 60px;
+        }
+
+        .route-label {
+            display: block;
+            margin-bottom: 5px;
+            color: #91a6af;
+            font-size: .72rem;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            text-transform: uppercase;
+        }
+
+        .route-name {
+            display: block;
+            color: #ffffff;
+            font-size: 1.04rem;
+            font-weight: 700;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+
+        /* Journey information */
+
+        .dashboard-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 18px;
+            padding-top: 18px;
+            border-top: 1px solid rgba(255,255,255,.10);
+        }
+
+        .meta-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 12px;
+            border-radius: 10px;
+            background: rgba(255,255,255,.055);
+            color: #d2dfe4;
+            font-size: .84rem;
+        }
+
+        .meta-icon {
+            color: #54ddb0;
+            font-size: 1rem;
+        }
+
+        /* Empty state */
+
+        .dashboard-empty {
+            padding: 30px;
+            border: 1px dashed rgba(23,37,44,.2);
+            border-radius: 18px;
+            color: #829198;
+            line-height: 1.8;
+            background: rgba(255,255,255,.35);
+        }
+
+        .dashboard-empty a {
+            color: #159b75;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .dashboard-empty a:hover {
+            text-decoration: underline;
+        }
+
+        .dashboard-footer {
+            margin-top: 65px;
+            text-align: center;
+            color: #829198;
+        }
+
+        /* Actions for saved ride offers */
+
+        .dashboard-item-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 20px;
+        }
+
+        .dashboard-item-actions a {
+            text-decoration: none;
+        }
+
+        /* =========================================
+           PASSENGER PAYMENT SECTION
+        ========================================= */
+
+        .passenger-payment-section,
+        .driver-payment-section {
+            padding: 26px;
+            border: 1px solid #e3ebe4;
+            border-radius: 20px;
+            background: #ffffff;
+        }
+
+        .driver-payment-summary {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 12px;
+            margin: 20px 0 26px;
+        }
+
+        .driver-payment-summary-card {
+            min-width: 0;
+            padding: 17px;
+            border-radius: 13px;
+            background: #eef2eb;
+        }
+
+        .driver-payment-summary-card span {
+            display: block;
+            margin-bottom: 8px;
+            color: #65747a;
+            font-size: .7rem;
+            font-weight: 800;
+            line-height: 1.45;
+            text-transform: uppercase;
+        }
+
+        .driver-payment-summary-card strong {
+            display: block;
+            color: #17252c;
+            font: 700 1.3rem 'Space Grotesk', sans-serif;
+            overflow-wrap: anywhere;
+        }
+
+        .driver-payment-summary-card.highlight {
+            background: #e6f5df;
+            border: 1px solid #d1ebc6;
+        }
+
+        .driver-payment-summary-card.highlight strong {
+            color: #23794e;
+        }
+
+        .driver-payment-subsection {
+            margin-top: 28px;
+            padding-top: 24px;
+            border-top: 1px solid #e3ebe4;
+        }
+
+        .driver-payment-subsection h3 {
+            margin: 0 0 8px;
+            color: #17252c;
+            font: 700 1.25rem 'Space Grotesk', sans-serif;
+        }
+
+        .driver-payment-adjustment-description {
+            margin: 12px 0;
+            padding: 12px 14px;
+            border-radius: 10px;
+            background: #f1f4ef;
+            color: #65747a;
+            line-height: 1.6;
+            overflow-wrap: anywhere;
+        }
+
+        .payment-section-heading {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 12px;
+        }
+
+        .payment-section-heading h2 {
+            margin: 0 0 10px;
+        }
+
+        .payment-section-intro {
+            color: #82939a;
+            line-height: 1.7;
+            margin: 0;
+        }
+
+        .payment-refresh-button {
+            flex-shrink: 0;
+            border: 0;
+            border-radius: 10px;
+            padding: 11px 16px;
+            background: #eaf3e5;
+            color: #315b3f;
+            font: inherit;
+            font-size: .85rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .payment-refresh-button:hover {
+            background: #dcebd5;
+        }
+
+        .payment-refresh-button:disabled {
+            opacity: .6;
+            cursor: wait;
+        }
+
+        .payment-status-message {
+            margin: 15px 0;
+            color: #65747a;
+            font-size: .9rem;
+            line-height: 1.6;
+        }
+
+        .payment-status-message.error {
+            color: #b33e37;
+        }
+
+        .payment-status-message.success {
+            color: #16845f;
+        }
+
+        .payment-record-list {
+            display: grid;
+            gap: 16px;
+            margin-top: 20px;
+        }
+
+        .passenger-payment-card {
+            padding: 21px;
+            border: 1px solid #e1eae2;
+            border-radius: 15px;
+            background: #f9fbf8;
+        }
+
+        .passenger-payment-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 15px;
+        }
+
+        .passenger-payment-top h3 {
+            margin: 0;
+            color: #17252c;
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 1.1rem;
+        }
+
+        .payment-route {
+            color: #526269;
+            line-height: 1.7;
+            overflow-wrap: anywhere;
+            margin-bottom: 15px;
+        }
+
+        .payment-route strong {
+            color: #17252c;
+        }
+
+        .payment-status-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 7px 12px;
+            border-radius: 25px;
+            background: #fff0d6;
+            color: #895900;
+            font-size: .75rem;
+            font-weight: 800;
+            white-space: nowrap;
+        }
+
+        .payment-status-badge.paid {
+            background: #ddf4e6;
+            color: #1f7547;
+        }
+
+        .payment-status-badge.failed {
+            background: #ffe1df;
+            color: #a3332c;
+        }
+
+        .payment-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 9px;
+            margin: 13px 0 17px;
+        }
+
+        .payment-meta span {
+            padding: 7px 10px;
+            border-radius: 8px;
+            background: #edf1eb;
+            color: #65747a;
+            font-size: .78rem;
+        }
+
+        .payment-breakdown {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 11px;
+        }
+
+        .payment-breakdown-item {
+            padding: 15px;
+            border-radius: 11px;
+            background: #eef2eb;
+            min-width: 0;
+        }
+
+        .payment-breakdown-item span {
+            display: block;
+            margin-bottom: 7px;
+            color: #65747a;
+            font-size: .7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            line-height: 1.5;
+        }
+
+        .payment-breakdown-item strong {
+            display: block;
+            color: #17252c;
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 1.15rem;
+            overflow-wrap: anywhere;
+        }
+
+        .payment-total-item {
+            background: #e6f5df;
+            border: 1px solid #d1ebc6;
+        }
+
+        .payment-total-item strong {
+            color: #23794e;
+        }
+
+        .payment-fee-explanation {
+            margin: 16px 0 0;
+            padding: 13px;
+            border-radius: 10px;
+            background: #f1f4ef;
+            color: #65747a;
+            font-size: .84rem;
+            line-height: 1.6;
+        }
+
+        .payment-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 18px;
+        }
+
+        .payment-action-button {
+            border: 0;
+            border-radius: 10px;
+            padding: 12px 16px;
+            font: inherit;
+            font-size: .83rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .payment-action-button.success {
+            background: #b7f36b;
+            color: #17252c;
+        }
+
+        .payment-action-button.failure {
+            background: #f2e8e6;
+            color: #963e35;
+        }
+
+        .payment-action-button:hover:not(:disabled) {
+            filter: brightness(.96);
+        }
+
+        .payment-action-button:disabled {
+            opacity: .55;
+            cursor: wait;
+        }
+
+        .payment-demo-notice {
+            margin-top: 20px;
+            padding: 15px;
+            border: 1px solid #f2dfb8;
+            border-radius: 11px;
+            background: #fff7e8;
+            color: #80551b;
+            font-size: .84rem;
+            line-height: 1.7;
+        }
+
+        .payment-demo-notice strong {
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        /* =========================================
+   PASSENGER COST ADJUSTMENT SECTION
+========================================= */
+
+.payment-adjustment-subsection {
+    margin-top: 30px;
+    padding-top: 26px;
+    border-top: 1px solid #e3ebe4;
+}
+
+.payment-adjustment-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 12px;
+}
+
+.payment-adjustment-heading h2 {
+    margin: 0 0 10px;
+    color: #17252c;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 1.4rem;
+}
+
+        /* Mobile layout */
+
+        @media (max-width: 600px) {
+            .dashboard-main {
+                margin-top: 35px;
+            }
+
+            .dashboard-stats {
+                grid-template-columns: 1fr;
+            }
+
+            .dashboard-actions {
+                flex-direction: column;
+            }
+
+            .dashboard-actions a {
+                text-align: center;
+            }
+
+            .dashboard-item {
+                padding: 19px;
+            }
+
+            .dashboard-item-top {
+                align-items: flex-start;
+            }
+
+            .dashboard-meta {
+                gap: 8px;
+            }
+
+            .meta-item {
+                font-size: .78rem;
+            }
+
+            .route-name {
+                font-size: .96rem;
+            }
+
+            .dashboard-item-actions a {
+                width: 100%;
+            }
+
+            .passenger-payment-section,
+            .driver-payment-section {
+                padding: 18px;
+            }
+
+            .driver-payment-summary {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            .payment-section-heading {
+                display: block;
+            }
+
+            .payment-refresh-button {
+                width: 100%;
+                margin-top: 15px;
+            }
+
+            .payment-breakdown {
+                grid-template-columns: 1fr;
+            }
+
+            .payment-actions {
+                flex-direction: column;
+            }
+
+            .payment-action-button {
+                width: 100%;
+            }
+
+            .payment-adjustment-heading {
+               display: block;
+            }
+
+            .payment-adjustment-heading .payment-refresh-button {
+               width: 100%;
+               margin-top: 15px;
+            }
+        }
+
+        .smart-feature-panel {
+            padding: 24px;
+            border: 1px solid #e3ebe4;
+            border-radius: 18px;
+            background: #fff;
+        }
+        .smart-feature-panel h2 { margin: 6px 0 10px; }
+        .smart-feature-copy { color: #718087; line-height: 1.65; max-width: 760px; }
+        .availability-row { display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin-top:16px; }
+        .availability-toggle { display:flex; align-items:center; gap:10px; font-weight:750; color:#17252c; }
+        .availability-toggle input { width:20px; height:20px; accent-color:#16845f; }
+        .feature-status { color:#62736d; font-size:.9rem; margin:10px 0 0; }
+        .feature-card-list { display:grid; gap:14px; margin-top:14px; }
+        .feature-trip-card { padding:18px; border:1px solid #e0e8dc; border-radius:14px; background:#fbfcf8; }
+        .feature-trip-card h3 { margin:0 0 8px; color:#17252c; font-family:'Space Grotesk',sans-serif; }
+        .feature-trip-card p { color:#5f706d; line-height:1.6; }
+        .feature-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
+        .feature-actions button { border:0; border-radius:9px; padding:10px 14px; font:inherit; font-weight:700; cursor:pointer; }
+        .feature-actions .primary { background:#b7f36b; color:#17252c; }
+        .feature-actions .secondary { background:#eaf1e8; color:#315b3f; }
+        .feature-actions .danger { background:#f2e8e6; color:#963e35; }
+        .feature-stat { font-size:2rem; font-weight:800; color:#18835e; font-family:'Space Grotesk',sans-serif; }
+        .feature-list-item { padding:13px 0; border-bottom:1px solid #e7ece5; color:#43544f; }
+        .feature-list-item:last-child { border-bottom:0; }
+        #smart-ride-live-map, #driver-live-map { width:100%; height:340px; margin-top:14px; border-radius:14px; }
+        .feature-muted { color:#7d8985; font-size:.85rem; }
+        .preference-fields { display:grid; gap:12px; }
+        .preference-option { display:flex; align-items:flex-start; gap:12px; padding:14px; border:1px solid #dfe8dc; border-radius:12px; background:#fbfcf8; cursor:pointer; }
+        .preference-option input { width:18px; height:18px; margin-top:3px; accent-color:#16845f; flex:0 0 auto; }
+        .preference-option strong, .preference-option small { display:block; }
+        .preference-option small { margin-top:4px; color:#74817b; line-height:1.5; font-weight:400; }
+        @media(max-width:600px) { #smart-ride-live-map, #driver-live-map { height:280px; } .feature-actions { flex-direction:column; } .feature-actions button { width:100%; } }
+    
+
+        .dashboard-mode-selector {
+            display:flex; justify-content:space-between; align-items:center; gap:22px;
+            margin:0 0 18px; padding:22px 24px; background:#fff;
+            border:1px solid #e2eae0; border-radius:20px;
+            box-shadow:0 5px 18px rgba(15,23,42,.04);
+        }
+        .dashboard-mode-selector h2 { margin:6px 0 5px; color:#17252c; font:700 1.3rem 'Space Grotesk',sans-serif; }
+        .dashboard-mode-selector p { margin:0; color:#718078; line-height:1.5; }
+        .dashboard-mode-buttons { display:flex; flex-wrap:wrap; gap:8px; padding:6px; border-radius:14px; background:#f1f5ef; }
+        .dashboard-mode-button { display:inline-flex; align-items:center; gap:8px; padding:12px 16px; border:0; border-radius:10px; background:transparent; color:#52635b; font:700 .9rem Inter,sans-serif; cursor:pointer; }
+        .dashboard-mode-button.active { background:#17252c; color:#fff; box-shadow:0 4px 10px rgba(23,37,44,.12); }
+        .dashboard-mode-button:focus-visible { outline:3px solid #36c99b; outline-offset:2px; }
+        body[data-user-mode="passenger"] [data-role-mode="driver"],
+        body[data-user-mode="driver"] [data-role-mode="passenger"] { display:none !important; }
+        .dashboard-navigation { display:flex !important; visibility:visible !important; min-height:54px; }
+        .driver-online-card { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-top:20px; padding:22px; border-radius:16px; background:#f1f8ed; border:1px solid #dcebd4; }
+        .driver-online-state { display:block; font:700 1.35rem 'Space Grotesk',sans-serif; color:#17252c; }
+        .driver-online-action { flex:0 0 auto; border:0; border-radius:13px; padding:16px 24px; background:#b7f36b; color:#14231b; font:800 1rem Inter,sans-serif; cursor:pointer; }
+        .driver-online-action:hover { filter:brightness(.97); transform:translateY(-1px); }
+        .driver-online-action:disabled { opacity:.6; cursor:wait; }
+        .availability-state-input { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+        @media(max-width:760px) { .dashboard-mode-selector { align-items:stretch; flex-direction:column; } .dashboard-mode-buttons { display:grid; grid-template-columns:1fr 1fr; } .dashboard-mode-button { justify-content:center; padding:12px 9px; font-size:.82rem; } .driver-online-card { align-items:stretch; flex-direction:column; } .driver-online-action { width:100%; } }
+
+
+        #vehicle-management-form input:not([type="checkbox"]):not([type="radio"]),
+        #vehicle-management-form select {
+            width:100%; box-sizing:border-box; margin-top:6px; padding:12px 13px;
+            border:1px solid #dce5dc; border-radius:10px; background:#fff;
+            color:#17252c; font:inherit;
+        }
+        #vehicle-management-form label:not(.preference-option) {
+            display:block; color:#52635b; font-size:.88rem; font-weight:700;
+        }
+        #vehicle-management-form .preference-option {
+            display:flex; align-items:center; gap:11px; min-width:0; width:100%;
+            min-height:54px; box-sizing:border-box; padding:12px 14px;
+            border:1px solid #dfe8dc; border-radius:12px; background:#fbfcf8;
+            color:#52635b; font-size:.9rem; font-weight:700; cursor:pointer;
+        }
+        #vehicle-management-form .preference-option input[type="checkbox"] {
+            display:block; flex:0 0 18px; width:18px; min-width:18px; max-width:18px;
+            height:18px; margin:0; padding:0; border:0; border-radius:4px;
+            accent-color:#16845f;
+        }
+        #vehicle-management-form .preference-option > span { flex:1; min-width:0; }
+        #vehicle-management-form > .preference-fields {
+            display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;
+        }
+        @media(max-width:600px) {
+            .vehicle-form-grid { grid-template-columns:1fr !important; }
+        }
+
+        /* Dashboard navigation and tab panels */
+        .dashboard-navigation {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px;
+            margin: 0 0 30px;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 18px;
+            box-shadow: 0 5px 18px rgba(15,23,42,.04);
+            overflow-x: auto;
+            position: sticky;
+            top: 12px;
+            z-index: 20;
+            scrollbar-width: thin;
+        }
+        .dashboard-nav-button {
+            flex: 0 0 auto;
+            border: 0;
+            border-radius: 12px;
+            padding: 12px 16px;
+            background: transparent;
+            color: #64748b;
+            font-family: inherit;
+            font-size: .9rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background .18s ease, color .18s ease;
+        }
+        .dashboard-nav-button:hover { background: #f1f5f9; color: #17252c; }
+        .dashboard-nav-button.active { background: #17252c; color: #fff; box-shadow: 0 4px 10px rgba(23,37,44,.12); }
+        .dashboard-nav-button:focus-visible { outline: 3px solid #36c99b; outline-offset: 2px; }
+        .dashboard-tab-panel[hidden], .dashboard-nav-button[hidden] { display: none !important; }
+        .dashboard-tab-content { min-width: 0; }
+        .dashboard-tab-panel { margin-top: 28px; }
+
+        /* Compact overview cards */
+        .dashboard-main .dashboard-stats {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px;
+            margin: 0 0 28px;
+        }
+        .dashboard-main .dashboard-stat {
+            min-width: 0;
+            padding: 22px 24px;
+            background: #fff;
+            border: 1px solid #e2eae0;
+            border-radius: 18px;
+            box-shadow: 0 5px 18px rgba(15,23,42,.04);
+        }
+        .dashboard-main .dashboard-stat p { color: #63736e; margin: 0 0 8px; font-weight: 600; }
+        .dashboard-main .dashboard-stat strong { display: block; color: #179b73; font-size: 2.25rem; line-height: 1.2; }
+        .dashboard-main .dashboard-stat small { display: block; margin-top: 7px; color: #829198; font-size: .8rem; }
+        .dashboard-stat-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 38px;
+            height: 38px;
+            margin-bottom: 12px;
+            border-radius: 11px;
+            background: #eff8e8;
+            color: #418c59;
+            font-weight: 800;
+        }
+        .dashboard-main .dashboard-section {
+            padding: 26px;
+            border: 1px solid #e3ebe4;
+            border-radius: 20px;
+            background: #fff;
+        }
+        .dashboard-main .dashboard-list { gap: 18px; }
+        .dashboard-main .dashboard-item { padding: 26px; }
+
+        /* Safety centre layout */
+        .safety-emergency-card {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 24px;
+            margin-top: 22px;
+            padding: 24px;
+            border: 1px solid #f1d3cf;
+            border-radius: 16px;
+            background: #fff7f5;
+        }
+        .safety-emergency-label { color: #bd453c; font-size: .72rem; font-weight: 800; letter-spacing: 1.2px; }
+        .safety-emergency-card h3 { margin: 8px 0; color: #762e29; font-family: 'Space Grotesk', sans-serif; }
+        .safety-emergency-card p { margin: 0; color: #825d59; line-height: 1.6; }
+        .safety-emergency-button { flex: 0 0 auto; display: inline-flex; justify-content: center; align-items: center; padding: 13px 22px; border-radius: 12px; background: #c83e35; color: #fff; font-weight: 800; text-decoration: none; }
+        .safety-emergency-button:hover { background: #a92f28; }
+        .safety-options-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin-top: 20px; }
+        .safety-option-card { padding: 22px; border: 1px solid #e2eae0; border-radius: 16px; background: #fbfcf9; }
+        .safety-option-icon { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; margin-bottom: 12px; border-radius: 12px; background: #edf6e8; font-size: 1.2rem; }
+        .safety-option-card h3 { margin: 0 0 10px; color: #17252c; font-family: 'Space Grotesk', sans-serif; }
+        .safety-option-card p { margin: 0; color: #667771; line-height: 1.65; }
+        .safety-option-status { display: inline-block; margin-top: 15px; padding: 7px 10px; border-radius: 20px; background: #eef1ed; color: #65746e; font-size: .75rem; font-weight: 700; }
+        .safety-information { margin-top: 20px; padding: 16px 18px; border-radius: 12px; background: #f0f4ef; color: #61716b; font-size: .88rem; line-height: 1.7; }
+        .safety-information strong { color: #344b40; }
+        @media (max-width: 700px) {
+            .dashboard-navigation { top: 6px; gap: 4px; padding: 7px; margin-bottom: 22px; border-radius: 14px; }
+            .dashboard-nav-button { padding: 10px 13px; font-size: .82rem; }
+            .dashboard-main .dashboard-section { padding: 18px; border-radius: 16px; }
+            .dashboard-main .dashboard-item { padding: 19px; }
+            .dashboard-main .dashboard-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+            .dashboard-main .dashboard-stat { padding: 17px; }
+            .dashboard-main .dashboard-stat strong { font-size: 1.9rem; }
+            .safety-emergency-card { align-items: stretch; flex-direction: column; padding: 20px; }
+            .safety-emergency-button { width: 100%; }
+            .safety-options-grid { grid-template-columns: 1fr; }
+        }
+
+        /* Final layout refinements: improve breathing room without changing behaviour. */
+        .dashboard-main {
+            width:min(1180px, calc(100% - 48px));
+            margin:38px auto 76px;
+        }
+        .dashboard-mode-selector {
+            padding:24px 26px;
+            box-shadow:0 8px 24px rgba(15,23,42,.045);
+        }
+        .dashboard-navigation {
+            gap:7px;
+            padding:9px;
+            margin-bottom:26px;
+            scrollbar-width:none;
+            overscroll-behavior-x:contain;
+        }
+        .dashboard-navigation::-webkit-scrollbar { display:none; }
+        .dashboard-nav-button {
+            min-height:43px;
+            padding:11px 15px;
+            border-radius:11px;
+            white-space:nowrap;
+        }
+        .dashboard-tab-panel { margin-top:22px; }
+        .dashboard-main .dashboard-section {
+            margin-top:22px;
+            padding:27px;
+            box-shadow:0 7px 22px rgba(15,23,42,.035);
+        }
+        .dashboard-main .dashboard-section h2 {
+            margin-top:0;
+            margin-bottom:14px;
+            line-height:1.25;
+        }
+        .dashboard-main .dashboard-item {
+            border-color:#e4ebe5;
+            box-shadow:0 4px 14px rgba(15,23,42,.035);
+        }
+        .dashboard-main .dashboard-item:hover {
+            transform:translateY(-2px);
+            box-shadow:0 10px 24px rgba(15,23,42,.075);
+        }
+        .dashboard-main .dashboard-empty {
+            padding:24px;
+            border-color:#dce7df;
+            background:#fbfdfb;
+        }
+        .vehicle-form-grid { align-items:start; gap:16px !important; }
+        #vehicle-management-form .vehicle-seat-limit {
+            margin:7px 0 0;
+            padding:10px 12px;
+            border-radius:10px;
+            background:#f0f7e9;
+            color:#526b45;
+            font-size:.84rem;
+            line-height:1.5;
+        }
+        #vehicle-management-form .vehicle-seat-limit[hidden] { display:none !important; }
+        #registered-vehicles-list { margin-top:18px; gap:16px; }
+        #registered-vehicles-list > * {
+            min-width:0;
+            overflow-wrap:anywhere;
+        }
+        @media (max-width:760px) {
+            .dashboard-main { width:calc(100% - 28px); margin:22px auto 48px; }
+            .dashboard-mode-selector { padding:19px; border-radius:16px; }
+            .dashboard-navigation { top:6px; margin-bottom:20px; }
+            .dashboard-main .dashboard-section { padding:19px; border-radius:16px; }
+            .dashboard-main .dashboard-item { padding:19px; }
+            #vehicle-management-form > .preference-fields { grid-template-columns:1fr; }
+            .vehicle-form-grid { grid-template-columns:1fr !important; }
+        }
+        @media (max-width:420px) {
+            .dashboard-main { width:calc(100% - 20px); }
+            .dashboard-mode-buttons { grid-template-columns:1fr !important; }
+            .dashboard-main .dashboard-stats { grid-template-columns:1fr 1fr; gap:9px; }
+            .dashboard-main .dashboard-stat { padding:14px; }
+            .dashboard-main .dashboard-stat strong { font-size:1.7rem; }
+        }
+
+</style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
+</head>
+
+<body class="journey-page">
+
+    <header class="site-header journey-header">
+        <nav class="navbar" aria-label="Main navigation">
+
+            <a class="brand journey-brand" href="/">
+                <span class="brand-icon">S</span>
+                <span>smart<span class="brand-highlight">ride.</span></span>
+            </a>
+
+            <div class="nav-links">
+                <a href="{{ url_for('find_ride') }}">Find a ride</a>
+                <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
+                <a href="{{ url_for('discover.discover_home') }}">Discover</a>
+            </div>
+
+            <a class="nav-button journey-home-button" href="/">
+                Home ↗
+            </a>
+
+        </nav>
+    </header>
+
+    <main class="dashboard-main">
+
+        <section class="dashboard-mode-selector" aria-label="Choose SmartRide mode">
+            <div>
+                <span class="eyebrow">YOUR SMART RIDE SPACE</span>
+                <h2>How are you travelling today?</h2>
+                <p id="dashboard-mode-description">Find a student driver, manage your ride requests and follow confirmed journeys.</p>
+            </div>
+            <div class="dashboard-mode-buttons" role="group" aria-label="Switch between passenger and driver mode">
+                <button type="button" class="dashboard-mode-button active" data-user-mode="passenger" aria-pressed="true">
+                    <span aria-hidden="true">♙</span> Passenger mode
+                </button>
+                <button type="button" class="dashboard-mode-button" data-user-mode="driver" aria-pressed="false">
+                    <span aria-hidden="true">🚗</span> Driver mode
+                </button>
+            </div>
+        </section>
+
+        <!-- DASHBOARD NAVIGATION -->
+<nav class="dashboard-navigation" aria-label="Dashboard sections" role="tablist">
+    <button type="button" class="dashboard-nav-button active" id="tab-overview" role="tab" aria-controls="dashboard-tab-content" aria-selected="true" data-dashboard-tab="overview">Overview</button>
+    <button type="button" class="dashboard-nav-button" id="tab-vehicles" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="vehicles">Vehicles</button>
+    <button type="button" class="dashboard-nav-button" id="tab-rides" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="rides">My Rides</button>
+    <button type="button" class="dashboard-nav-button" id="tab-bookings" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="bookings">Bookings</button>
+    <button type="button" class="dashboard-nav-button" id="tab-trips" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="trips">Trips</button>
+    <button type="button" class="dashboard-nav-button" id="tab-payments" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="payments">Payments</button>
+    <button type="button" class="dashboard-nav-button" id="tab-reviews" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="reviews">Reviews</button>
+    <button type="button" class="dashboard-nav-button" id="tab-safety" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="safety">Safety</button>
+    <button type="button" class="dashboard-nav-button" id="tab-rewards" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="rewards">Rewards</button>
+    <button type="button" class="dashboard-nav-button" id="tab-updates" role="tab" aria-controls="dashboard-tab-content" aria-selected="false" data-dashboard-tab="updates">Updates</button>
+</nav>
+
+<div class="dashboard-tab-content" id="dashboard-tab-content">
+
+        <!-- DASHBOARD HEADING -->
+
+        <section class="dashboard-heading">
+            <span class="eyebrow">YOUR SMART RIDE SPACE</span>
+
+            <h1>
+                Welcome back,
+                <span>{{ user.display_name or 'Student' }}.</span>
+            </h1>
+
+            <p>
+                Manage your journeys, review your ride activity
+                and keep your student travel organised.
+            </p>
+
+            <div class="dashboard-actions">
+                <a
+                    class="button button-primary" data-role-mode="passenger"
+                    href="{{ url_for('find_ride') }}">
+                    Find a ride →
+                </a>
+
+                <a
+                    class="button button-secondary" data-role-mode="driver"
+                    href="{{ url_for('offer_ride') }}">
+                    Offer a ride
+                </a>
+            </div>
+        </section>
+
+        <!-- ACTIVITY STATISTICS -->
+        <section class="dashboard-stats" aria-label="Ride activity overview">
+            <article class="dashboard-stat">
+                <span class="dashboard-stat-icon" aria-hidden="true">↗</span>
+                <p>My ride requests</p>
+                <strong>{{ request_count }}</strong>
+                <small>Passenger journeys created</small>
+            </article>
+            <article class="dashboard-stat">
+                <span class="dashboard-stat-icon" aria-hidden="true">🚗</span>
+                <p>My ride offers</p>
+                <strong>{{ offer_count }}</strong>
+                <small>Driver journeys published</small>
+            </article>
+        </section>
+
+        {% if user.driver_verification_status == 'demo_verified' %}
+        <section class="dashboard-section smart-feature-panel" id="driver-availability-panel" data-role-mode="driver">
+            <span class="eyebrow">YOUR DRIVER WORKSPACE</span>
+            <h2>Manage your student journeys</h2>
+            <p class="smart-feature-copy">Publish journeys you already plan to drive, set your availability, review incoming student requests and manage confirmed trips. SmartRide supports scheduled carpooling, not automatic taxi dispatch.</p>
+            <div class="driver-online-card">
+                <div>
+                    <span class="driver-online-state" id="driver-availability-label">
+                        {% if driver_availability and driver_availability.is_available %}You're available{% else %}You're offline{% endif %}
+                    </span>
+                    <p class="smart-feature-copy">Ready to share your planned journeys with compatible students?</p>
+                    <input class="availability-state-input" type="checkbox" id="driver-availability-toggle"
+                        {% if driver_availability and driver_availability.is_available %}checked{% endif %} aria-label="Driver availability">
+                </div>
+                <button type="button" class="driver-online-action" id="driver-availability-action">
+                    {% if driver_availability and driver_availability.is_available %}Pause availability{% else %}Go Available{% endif %}
+                </button>
+            </div>
+            <p id="driver-availability-message" class="feature-status" role="status" aria-live="polite">Your availability is shown to compatible scheduled journeys. It does not publish your live location to nearby users.</p>
+            <div class="driver-workspace-actions" aria-label="Driver quick actions">
+                <a class="driver-workspace-action" href="{{ url_for('offer_ride') }}">
+                    <span aria-hidden="true">＋</span>
+                    <strong>Publish a journey</strong>
+                    <small>Share a route and available seats</small>
+                </a>
+                <button class="driver-workspace-action" type="button" data-open-dashboard-tab="bookings">
+                    <span aria-hidden="true">▤</span>
+                    <strong>Incoming requests</strong>
+                    <small>Review and respond to students</small>
+                </button>
+                <button class="driver-workspace-action" type="button" data-open-dashboard-tab="trips">
+                    <span aria-hidden="true">⌖</span>
+                    <strong>Confirmed trips</strong>
+                    <small>Start, share or complete a trip</small>
+                </button>
+            </div>
+        </section>
+
+        <section class="dashboard-section smart-feature-panel" id="driver-active-trips-panel" data-role-mode="driver">
+            <span class="eyebrow">CONFIRMED JOURNEYS</span>
+            <h2>My confirmed trips</h2>
+            <p class="smart-feature-copy">Start a confirmed journey when you set off. You can share your live location with the passenger, see your own position on the map and stop sharing at any time. Location sharing needs your browser permission.</p>
+            <div id="driver-confirmed-trip-list" class="feature-card-list">
+                <div class="dashboard-empty">Loading confirmed trips...</div>
+            </div>
+            <div id="driver-live-map" hidden aria-label="Map showing your current location during an active trip"></div>
+            <p id="driver-live-location-status" class="feature-status" role="status" aria-live="polite"></p>
+        </section>
+        {% else %}
+        <section class="dashboard-section smart-feature-panel" id="driver-mode-verification-panel" data-role-mode="driver">
+            <span class="eyebrow">DRIVER MODE</span>
+            <h2>Get ready to share a journey</h2>
+            <p class="smart-feature-copy">Driver availability and booking management are enabled after the project's driver-verification demonstration is approved. You can still prepare a planned ride offer.</p>
+            <a class="button button-primary" href="{{ url_for('offer_ride') }}">Prepare a ride offer →</a>
+        </section>
+        {% endif %}
+
+        <section class="dashboard-section smart-feature-panel" id="smartpoints-panel">
+            <span class="eyebrow">SMARTPOINTS</span>
+            <h2>Your journey rewards</h2>
+            <div id="smartpoints-balance" class="feature-stat">…</div>
+            <p class="feature-muted">Points are added to both participants after a driver marks a confirmed trip as completed. This is a demo rewards ledger with no cash value.</p>
+            <div id="smartpoints-history" class="feature-card-list"></div>
+        </section>
+
+        <section class="dashboard-section smart-feature-panel" id="notifications-panel">
+            <span class="eyebrow">UPDATES</span>
+            <h2>Notifications</h2>
+            <div id="smart-notifications-list" class="feature-card-list">
+                <div class="dashboard-empty">Loading your updates...</div>
+            </div>
+        </section>
+
+        <section class="dashboard-section smart-feature-panel" id="reviews-panel">
+            <span class="eyebrow">COMMUNITY REVIEWS</span>
+            <h2>Feedback about your journeys</h2>
+            <p id="reviews-summary" class="smart-feature-copy">Loading your reviews...</p>
+            <div id="received-reviews-list" class="feature-card-list"></div>
+        </section>
+
+        <section class="dashboard-section smart-feature-panel" id="passenger-live-trips-panel" data-role-mode="passenger">
+            <span class="eyebrow">LIVE JOURNEY</span>
+            <h2>Track a confirmed trip</h2>
+            <p class="smart-feature-copy">When your driver starts the journey and shares their location, you can follow their latest position here. Location sharing is optional and stops when the trip is completed.</p>
+            <div id="passenger-live-trip-list" class="feature-card-list">
+                <div class="dashboard-empty">Checking your active bookings...</div>
+            </div>
+            <div id="smart-ride-live-map" hidden aria-label="Map showing the shared driver location"></div>
+            <p id="live-location-status" class="feature-status" role="status" aria-live="polite"></p>
+        </section>
+
+<!-- SAFETY CENTRE -->
+
+<section
+    class="dashboard-section smart-feature-panel"
+    id="dashboard-safety-panel">
+
+    <span class="eyebrow">SAFETY CENTRE</span>
+
+    <h2>Your journey safety</h2>
+
+    <p class="smart-feature-copy">
+        SmartRide prioritises safe student journeys. If you experience
+        a concern during a journey, prioritise your immediate safety
+        and contact the appropriate emergency service if necessary.
+    </p>
+
+    <div class="safety-emergency-card">
+        <div>
+            <span class="safety-emergency-label">
+                EMERGENCY
+            </span>
+
+            <h3>Need immediate help?</h3>
+
+            <p>
+                If you are in immediate danger or need urgent assistance,
+                call emergency services.
+            </p>
+        </div>
+
+        <a href="tel:999" class="safety-emergency-button">
+            Call 999
+        </a>
+    </div>
+
+    <div class="safety-options-grid">
+
+        <article class="safety-option-card">
+            <span class="safety-option-icon">🛡️</span>
+
+            <h3>Report a concern</h3>
+
+            <p>
+                Report inappropriate behaviour, concerns about a driver
+                or passenger, or an issue involving a SmartRide journey.
+            </p>
+
+            <span class="safety-option-status">
+                Reporting workflow
+            </span>
+        </article>
+
+        <article class="safety-option-card">
+            <span class="safety-option-icon">📍</span>
+
+            <h3>Location sharing</h3>
+
+            <p>
+                Live location sharing is optional. You can stop sharing
+                your location whenever you need to.
+            </p>
+
+            <p class="safety-option-status">
+                Location controls are available in the Trips tab. Confirmed and active trips also offer a way to share planned journey details with a trusted contact. This does not grant third parties live tracking.
+            </p>
+        </article>
+
+    </div>
+
+    <div class="safety-information">
+        <strong>Important:</strong>
+        SmartRide is a student carpooling prototype. Reports submitted
+        through the prototype are not monitored as an emergency service.
+        For immediate danger, call 999.
+    </div>
+
+</section>
+
+                <!-- RIDE REQUESTS -->
+
+        <section class="dashboard-section" data-role-mode="passenger">
+            <h2>My ride requests</h2>
+
+            {% if ride_requests %}
+
+                <div class="dashboard-list">
+
+                    {% for ride in ride_requests %}
+
+                        <article class="dashboard-item">
+
+                            <div class="dashboard-item-top">
+                                <span class="dashboard-item-label">
+                                    Passenger journey
+                                </span>
+
+                                <span class="dashboard-status">
+                                    {{ ride.status }}
+                                </span>
+                            </div>
+
+                            <div class="dashboard-route">
+
+                                <div class="route-visual">
+                                    <span class="route-dot"></span>
+                                    <span class="route-line"></span>
+                                    <span class="route-dot destination"></span>
+                                </div>
+
+                                <div class="route-details">
+
+                                    <div class="route-point">
+                                        <span class="route-label">
+                                            Pickup location
+                                        </span>
+
+                                        <span class="route-name">
+                                            {{ ride.origin_address }}
+                                        </span>
+                                    </div>
+
+                                    <div class="route-point">
+                                        <span class="route-label">
+                                            Destination
+                                        </span>
+
+                                        <span class="route-name">
+                                            {{ ride.destination_address }}
+                                        </span>
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                            <div class="dashboard-meta">
+
+                                <span class="meta-item">
+                                    <span class="meta-icon">▦</span>
+                                    {{ ride.travel_date.strftime('%d %b %Y') if ride.travel_date else 'Not set' }}
+                                </span>
+
+                                <span class="meta-item">
+                                    <span class="meta-icon">◷</span>
+                                    {{ ride.departure_time }}
+                                </span>
+
+                                <span class="meta-item">
+                                    <span class="meta-icon">♙</span>
+                                    {{ ride.passenger_count }} passenger(s)
+                                </span>
+
+                            </div>
+
+                            {% if ride.status in ['open', 'booking_pending', 'booked'] %}
+                                <div class="dashboard-item-actions">
+                                    {% if ride.status == 'open' %}
+                                        <a class="button button-primary" href="{{ url_for('ride_request_match_page', request_id=ride.id, destination=ride.destination_address) }}">
+                                            Find driver offers →
+                                        </a>
+                                        <a class="button button-secondary" href="{{ url_for('find_ride', edit_id=ride.id) }}">
+                                            Edit details ✎
+                                        </a>
+                                    {% endif %}
+
+                                    <button
+                                        type="button"
+                                        class="payment-action-button failure"
+                                        data-cancel-request-id="{{ ride.id }}">
+                                        Cancel ride request
+                                    </button>
+                                </div>
+                            {% endif %}
+
+                        </article>
+
+                    {% endfor %}
+
+                </div>
+
+            {% else %}
+
+                <div class="dashboard-empty">
+                    You haven't created any ride requests yet.
+                    <a href="{{ url_for('find_ride') }}">
+                        Find your first ride.
+                    </a>
+                </div>
+
+            {% endif %}
+        </section>
+
+
+<!-- =====================================
+     BOOKING MANAGEMENT
+====================================== -->
+
+<section
+    class="dashboard-section"
+    id="booking-management-section">
+
+    <span class="eyebrow">RIDE CONFIRMATIONS</span>
+    <h2>My bookings</h2>
+
+    <p class="payment-section-intro">
+        Track booking requests, confirmed journeys and cancellations.
+    </p>
+
+    <p
+        id="booking-management-message"
+        class="payment-status-message"
+        role="status"
+        aria-live="polite">
+        Loading your bookings...
+    </p>
+
+    <div
+        id="passenger-bookings-list"
+        class="dashboard-list">
+    </div>
+
+    {% if user.driver_verification_status == 'demo_verified' %}
+
+        <div class="payment-adjustment-subsection">
+            <h2>Booking requests for my rides</h2>
+
+            <p class="payment-section-intro">
+                Review passenger requests and accept or reject them.
+            </p>
+
+            <div
+                id="driver-booking-requests-list"
+                class="dashboard-list">
+            </div>
+        </div>
+
+    {% else %}
+
+        <div class="dashboard-empty">
+            Complete driver verification to manage passenger booking requests.
+        </div>
+
+    {% endif %}
+
+</section>
+
+
+        <!-- =====================================
+             PASSENGER COST SHARING AND PAYMENTS
+        ====================================== -->
+
+        <section
+            class="dashboard-section passenger-payment-section"
+            id="passenger-payment-section" data-role-mode="passenger"
+            aria-labelledby="passenger-payment-heading">
+
+            <div class="payment-section-heading">
+
+                <div>
+                    <span class="eyebrow">TRANSPARENT COST SHARING</span>
+
+                    <h2 id="passenger-payment-heading">
+                        My passenger contributions
+                    </h2>
+
+                    <p class="payment-section-intro">
+                        View your journey cost breakdown and manage
+                        simulated passenger payment statuses.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    class="payment-refresh-button"
+                    id="refresh-passenger-payments">
+                    ↻ Refresh payments
+                </button>
+
+            </div>
+
+            <p
+                class="payment-status-message"
+                id="passenger-payment-message"
+                role="status"
+                aria-live="polite">
+                Loading your passenger contributions...
+            </p>
+
+            <div
+                class="dashboard-empty"
+                id="passenger-payment-empty"
+                hidden>
+                You don't have any passenger cost-sharing records yet.
+                When a driver prepares the cost breakdown for a selected
+                group containing your ride request, your contribution
+                will appear here.
+            </div>
+
+            <div
+                class="payment-record-list"
+                id="passenger-payment-list"
+                aria-live="polite">
+            </div>
+
+            <!-- =====================================
+     UNEXPECTED TRIP COST ADJUSTMENTS
+====================================== -->
+
+<div
+    class="payment-adjustment-subsection"
+    id="passenger-adjustment-section"
+    aria-labelledby="passenger-adjustment-heading">
+
+    <div class="payment-adjustment-heading">
+
+        <div>
+            <span class="eyebrow">UNEXPECTED TRIP COSTS</span>
+
+            <h2 id="passenger-adjustment-heading">
+                Trip cost adjustments
+            </h2>
+
+            <p class="payment-section-intro">
+                View additional contributions reported by your driver
+                due to unexpected journey expenses.
+            </p>
+        </div>
+
+        <button
+            type="button"
+            class="payment-refresh-button"
+            id="refresh-passenger-adjustments">
+            ↻ Refresh adjustments
+        </button>
+
+    </div>
+
+    <p
+        class="payment-status-message"
+        id="passenger-adjustment-message"
+        role="status"
+        aria-live="polite">
+        Loading your trip cost adjustments...
+    </p>
+
+    <div
+        class="dashboard-empty"
+        id="passenger-adjustment-empty"
+        hidden>
+        You don't have any unexpected trip cost adjustments.
+        Any adjustment submitted by your driver will appear here.
+    </div>
+
+    <div
+        class="payment-record-list"
+        id="passenger-adjustment-list"
+        aria-live="polite">
+    </div>
+
+</div>
+
+            <div class="payment-demo-notice">
+                <strong>Academic prototype: simulated payments only</strong>
+                These records demonstrate SmartRide's cost-sharing
+                functionality. No real payment is collected, no bank
+                account is charged and no card information is required.
+            </div>
+
+        </section>
+
+        <!-- =====================================
+             DRIVER COST-SHARING PAYMENTS
+        ====================================== -->
+
+        <section
+            class="dashboard-section driver-payment-section"
+            id="driver-payment-section"
+            data-role-mode="driver"
+            aria-labelledby="driver-payment-heading">
+
+            <div class="payment-section-heading">
+                <div>
+                    <span class="eyebrow">TRANSPARENT COST SHARING</span>
+                    <h2 id="driver-payment-heading">Passenger contributions for my journeys</h2>
+                    <p class="payment-section-intro">
+                        Review the contribution records linked to your ride offers,
+                        including the passenger's demo payment status and the
+                        calculated driver share.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="payment-refresh-button"
+                    id="refresh-driver-payments">
+                    ↻ Refresh contributions
+                </button>
+            </div>
+
+            <p
+                class="payment-status-message"
+                id="driver-payment-message"
+                role="status"
+                aria-live="polite">
+                Loading your driver contribution records...
+            </p>
+
+            <div
+                class="driver-payment-summary"
+                id="driver-payment-summary"
+                aria-label="Driver contribution summary"
+                hidden>
+                <div class="driver-payment-summary-card">
+                    <span>Gross passenger contributions (all statuses)</span>
+                    <strong id="driver-summary-gross">£0.00</strong>
+                </div>
+                <div class="driver-payment-summary-card">
+                    <span>Service fees shown (demo)</span>
+                    <strong id="driver-summary-fees">£0.00</strong>
+                </div>
+                <div class="driver-payment-summary-card highlight">
+                    <span>Calculated driver net (all records)</span>
+                    <strong id="driver-summary-net">£0.00</strong>
+                </div>
+                <div class="driver-payment-summary-card highlight">
+                    <span>Marked paid by passengers (demo)</span>
+                    <strong id="driver-summary-paid">£0.00</strong>
+                </div>
+                <div class="driver-payment-summary-card">
+                    <span>Awaiting passenger action</span>
+                    <strong id="driver-summary-pending">£0.00</strong>
+                </div>
+                <div class="driver-payment-summary-card">
+                    <span>Failed demo records</span>
+                    <strong id="driver-summary-failed">0</strong>
+                </div>
+            </div>
+
+            <div class="dashboard-empty" id="driver-payment-empty" hidden>
+                You don't have any passenger contribution records yet.
+                When a cost breakdown is prepared for a selected passenger group,
+                the records for your own ride offers will appear here.
+            </div>
+
+            <div class="driver-payment-subsection" aria-labelledby="driver-base-payments-heading">
+                <h3 id="driver-base-payments-heading">Journey contributions</h3>
+                <p class="payment-section-intro">
+                    The original cost-sharing breakdown created for each selected passenger request.
+                </p>
+                <div class="dashboard-empty" id="driver-base-payment-empty" hidden>
+                    No standard journey contribution records are available yet.
+                </div>
+                <div class="payment-record-list" id="driver-payment-list" aria-live="polite"></div>
+            </div>
+
+            <div class="driver-payment-subsection" aria-labelledby="driver-adjustments-heading">
+                <h3 id="driver-adjustments-heading">Unexpected journey cost adjustments</h3>
+                <p class="payment-section-intro">
+                    Additional cost-sharing records you raised for unexpected journey expenses.
+                </p>
+                <div class="dashboard-empty" id="driver-adjustment-empty" hidden>
+                    No unexpected journey cost adjustments have been recorded for your offers.
+                </div>
+                <div class="payment-record-list" id="driver-adjustment-list" aria-live="polite"></div>
+            </div>
+
+            <div class="payment-demo-notice">
+                <strong>Academic prototype: simulated payment statuses only</strong>
+                These records show passenger contributions and the calculated driver share.
+                A passenger marking a record as paid is a demonstration status only.
+                SmartRide does not collect, hold or transfer real money, and this page
+                does not represent a real payout or driver profit.
+            </div>
+        </section>
+
+        <!-- RIDE OFFERS -->
+
+        <section class="dashboard-section" data-role-mode="driver">
+            <h2>My ride offers</h2>
+
+            {% if ride_offers %}
+
+                <div class="dashboard-list">
+
+                    {% for offer in ride_offers %}
+
+                        <article class="dashboard-item">
+
+                            <div class="dashboard-item-top">
+                                <span class="dashboard-item-label">
+                                    Driver journey
+                                </span>
+
+                                <span class="dashboard-status">
+                                    {{ offer.status }}
+                                </span>
+                            </div>
+
+                            <div class="dashboard-route">
+
+                                <div class="route-visual">
+                                    <span class="route-dot"></span>
+                                    <span class="route-line"></span>
+                                    <span class="route-dot destination"></span>
+                                </div>
+
+                                <div class="route-details">
+
+                                    <div class="route-point">
+                                        <span class="route-label">
+                                            Pickup location
+                                        </span>
+
+                                        <span class="route-name">
+                                            {{ offer.origin_address }}
+                                        </span>
+                                    </div>
+
+                                    <div class="route-point">
+                                        <span class="route-label">
+                                            Destination
+                                        </span>
+
+                                        <span class="route-name">
+                                            {{ offer.destination_address }}
+                                        </span>
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                            <div class="dashboard-meta">
+
+                                <span class="meta-item">
+                                    <span class="meta-icon">▦</span>
+                                    {{ offer.travel_date.strftime('%d %b %Y') if offer.travel_date else 'Not set' }}
+                                </span>
+
+                                <span class="meta-item">
+                                    <span class="meta-icon">◷</span>
+                                    {{ offer.departure_time }}
+                                </span>
+
+                                <span class="meta-item">
+                                    <span class="meta-icon">♙</span>
+                                    {{ offer.available_seats }} available seat(s)
+                                </span>
+
+                            </div>
+
+
+
+                            <!-- Open matching page for this saved offer -->
+
+                            <div class="dashboard-item-actions">
+                                <a
+                                    class="button button-primary"
+                                    href="{{ url_for('ride_offer_match_page', offer_id=offer.id) }}">
+                                    Find Matches →
+                                </a>
+                            </div>
+
+
+{% if offer.status == 'open' %}
+    <div class="dashboard-item-actions">
+        <a class="button button-secondary" href="{{ url_for('offer_ride', edit_id=offer.id) }}">Edit details ✎</a>
+        <button
+            type="button"
+            class="payment-action-button failure"
+            data-cancel-offer-id="{{ offer.id }}">
+            Cancel ride offer
+        </button>
+    </div>
+{% endif %}
+
+
+                        </article>
+
+                    {% endfor %}
+
+                </div>
+
+            {% else %}
+
+                <div class="dashboard-empty">
+                    You haven't published any ride offers yet.
+                    <a href="{{ url_for('offer_ride') }}">
+                        Share your first journey.
+                    </a>
+                </div>
+
+            {% endif %}
+        </section>
+
+
+        <section class="dashboard-section smart-feature-panel" id="vehicle-management-panel" data-role-mode="driver">
+            <span class="eyebrow">YOUR GARAGE</span>
+            <h2>Manage your vehicles</h2>
+            <p class="smart-feature-copy">Register the vehicles you use for planned student journeys. You can edit their details or deactivate a vehicle you no longer use.</p>
+
+            <form id="vehicle-management-form" class="preference-fields" style="margin-top:18px;">
+                <input type="hidden" id="vehicle-edit-id" value="">
+                <div class="vehicle-form-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
+                    <label>Make<input class="form-input" id="vehicle-make" name="make" maxlength="60" required placeholder="e.g. Toyota"></label>
+                    <label>Model<input class="form-input" id="vehicle-model" name="model" maxlength="80" required placeholder="e.g. Corolla"></label>
+                    <label>Model year<input class="form-input" id="vehicle-year" name="model_year" type="number" min="1900" max="2100" required></label>
+                    <label>Colour<input class="form-input" id="vehicle-colour" name="colour" maxlength="40" required placeholder="e.g. Blue"></label>
+                    <label>Registration number<input class="form-input" id="vehicle-registration" name="registration_number" maxlength="15" required placeholder="e.g. AB12CDE"></label>
+                    <label>Passenger capacity<input class="form-input" id="vehicle-capacity" name="passenger_capacity" type="number" min="1" max="8" required></label>
+                    <label>Body type
+                        <select id="vehicle-body-type" name="body_type">
+                            <option value="hatchback">Hatchback</option><option value="saloon">Saloon</option><option value="estate">Estate</option><option value="SUV">SUV</option><option value="MPV">MPV</option><option value="van">Van</option><option value="other" selected>Other</option>
+                        </select>
+                    </label>
+                    <label>Fuel type
+                        <select id="vehicle-fuel" name="fuel_type">
+                            <option value="">Not specified</option><option value="petrol">Petrol</option><option value="diesel">Diesel</option><option value="hybrid">Hybrid</option><option value="electric">Electric</option><option value="other">Other</option>
+                        </select>
+                    </label>
+                    <label>Luggage capacity<input id="vehicle-luggage" name="luggage_capacity" maxlength="10" placeholder="e.g. 2 large bags"></label>
+                    <label>Photo URL (optional)<input id="vehicle-photo" name="photo_url" type="url" maxlength="500" placeholder="https://..."></label>
+                </div>
+                <div class="preference-fields">
+                    <label class="preference-option"><input type="checkbox" id="vehicle-pets"><span><strong>Pets allowed</strong></span></label>
+                    <label class="preference-option"><input type="checkbox" id="vehicle-bike-rack"><span><strong>Bike rack available</strong></span></label>
+                </div>
+                <div class="feature-actions">
+                    <button type="submit" class="primary" id="vehicle-save-button">Register vehicle</button>
+                    <button type="button" class="secondary" id="vehicle-cancel-edit" hidden>Cancel edit</button>
+                </div>
+                <p id="vehicle-management-message" class="feature-status" role="status" aria-live="polite"></p>
+            </form>
+            <div id="registered-vehicles-list" class="feature-card-list">
+                <div class="dashboard-empty">Loading your registered vehicles...</div>
+            </div>
+        </section>
+
+        <footer class="dashboard-footer">
+            <p>SmartRide · Student journeys, made smarter.</p>
+        </footer>
+
+        </div>
+
+    </main>
+
+    <!-- =====================================
+         DRIVER PAYMENT JAVASCRIPT
+    ====================================== -->
+    <script>
+    (() => {
+        "use strict";
+
+        const section = document.getElementById("driver-payment-section");
+        const message = document.getElementById("driver-payment-message");
+        const refreshButton = document.getElementById("refresh-driver-payments");
+        const summary = document.getElementById("driver-payment-summary");
+        const paymentList = document.getElementById("driver-payment-list");
+        const adjustmentList = document.getElementById("driver-adjustment-list");
+        const paymentEmpty = document.getElementById("driver-payment-empty");
+        const basePaymentEmpty = document.getElementById("driver-base-payment-empty");
+        const adjustmentEmpty = document.getElementById("driver-adjustment-empty");
+
+        if (!section || !message || !refreshButton || !summary || !paymentList || !adjustmentList) {
+            return;
+        }
+
+        let isLoading = false;
+        let payments = [];
+        let adjustments = [];
+
+        const money = (value, currency = "GBP") => {
+            const amount = Number(value);
+            return new Intl.NumberFormat("en-GB", {
+                style: "currency",
+                currency: currency || "GBP"
+            }).format(Number.isFinite(amount) ? amount : 0);
+        };
+
+        const sumPennies = (rows, field, predicate = () => true) =>
+            rows.reduce((total, row) => {
+                if (!predicate(row)) return total;
+                const amount = Number(row[field] || 0);
+                return total + (Number.isFinite(amount) ? Math.round(amount * 100) : 0);
+            }, 0) / 100;
+
+        const setMessage = (text, type = "") => {
+            message.textContent = text;
+            message.className = `payment-status-message ${type}`.trim();
+        };
+
+        const formatDate = value => {
+            if (!value) return "Date not available";
+            const date = new Date(value);
+            return Number.isNaN(date.getTime())
+                ? String(value)
+                : new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(date);
+        };
+
+        const statusDetails = status => {
+            if (status === "paid_demo") return { label: "Paid (demo)", className: "paid" };
+            if (status === "failed_demo") return { label: "Failed (demo)", className: "failed" };
+            return { label: "Pending passenger action", className: "" };
+        };
+
+        const element = (tag, className, text) => {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined && text !== null) node.textContent = text;
+            return node;
+        };
+
+        function addBreakdown(card, entries) {
+            const grid = element("div", "payment-breakdown");
+            entries.forEach(([label, value, highlight]) => {
+                const item = element("div", `payment-breakdown-item${highlight ? " payment-total-item" : ""}`);
+                item.appendChild(element("span", "", label));
+                item.appendChild(element("strong", "", value));
+                grid.appendChild(item);
+            });
+            card.appendChild(grid);
+        }
+
+        function renderPaymentCard(payment) {
+            const card = element("article", "passenger-payment-card");
+            const top = element("div", "passenger-payment-top");
+            top.appendChild(element("h3", "", payment.passenger_name || "SmartRide passenger"));
+            const status = statusDetails(payment.payment_status);
+            top.appendChild(element("span", `payment-status-badge ${status.className}`, status.label));
+            card.appendChild(top);
+
+            const route = element("p", "payment-route");
+            route.appendChild(element("strong", "", payment.origin_address || "Pickup not available"));
+            route.appendChild(document.createTextNode(" → "));
+            route.appendChild(element("strong", "", payment.destination_address || "Destination not available"));
+            card.appendChild(route);
+
+            const meta = element("div", "payment-meta");
+            [
+                formatDate(payment.travel_date),
+                payment.departure_time || "Time not available",
+                `${payment.passenger_count || 1} passenger seat(s)`,
+                `Offer #${payment.ride_offer_id}`
+            ].forEach(value => meta.appendChild(element("span", "", value)));
+            card.appendChild(meta);
+
+            addBreakdown(card, [
+                ["Estimated journey cost", money(payment.estimated_total_cost, payment.currency)],
+                ["Passenger contribution", money(payment.gross_passenger_share, payment.currency)],
+                ["Service fee (demo)", money(payment.service_fee_amount, payment.currency)],
+                ["Driver net contribution (demo)", money(payment.driver_net_amount, payment.currency), true]
+            ]);
+
+            card.appendChild(element(
+                "p",
+                "payment-fee-explanation",
+                "This is the calculated cost-sharing breakdown for this passenger request. The status is controlled by the passenger in the academic demo; no real funds are transferred."
+            ));
+            return card;
+        }
+
+        function renderAdjustmentCard(adjustment) {
+            const card = element("article", "passenger-payment-card");
+            const top = element("div", "passenger-payment-top");
+            top.appendChild(element("h3", "", adjustment.passenger_name || "SmartRide passenger"));
+            const status = statusDetails(adjustment.payment_status);
+            top.appendChild(element("span", `payment-status-badge ${status.className}`, status.label));
+            card.appendChild(top);
+
+            const route = element("p", "payment-route");
+            route.appendChild(element("strong", "", adjustment.origin_address || "Pickup not available"));
+            route.appendChild(document.createTextNode(" → "));
+            route.appendChild(element("strong", "", adjustment.destination_address || "Destination not available"));
+            card.appendChild(route);
+
+            const meta = element("div", "payment-meta");
+            [
+                formatDate(adjustment.travel_date),
+                adjustment.departure_time || "Time not available",
+                `Adjustment #${adjustment.adjustment_id}`,
+                (adjustment.incident_type || "Other").replaceAll("_", " ")
+            ].forEach(value => meta.appendChild(element("span", "", value)));
+            card.appendChild(meta);
+
+            card.appendChild(element(
+                "p",
+                "driver-payment-adjustment-description",
+                adjustment.description || "No additional explanation was supplied."
+            ));
+
+            addBreakdown(card, [
+                ["Additional journey cost", money(adjustment.additional_total_cost, adjustment.currency)],
+                ["Passenger adjustment", money(adjustment.gross_passenger_share, adjustment.currency)],
+                ["Service fee (demo)", money(adjustment.service_fee_amount, adjustment.currency)],
+                ["Driver net adjustment (demo)", money(adjustment.driver_net_amount, adjustment.currency), true]
+            ]);
+
+            card.appendChild(element(
+                "p",
+                "payment-fee-explanation",
+                "This adjustment is a simulated cost-sharing record. The displayed status reflects the passenger's demo selection, not a real transfer."
+            ));
+            return card;
+        }
+
+        function renderSummary() {
+            const combined = [...payments, ...adjustments];
+            const currencies = combined.map(row => row.currency).filter(Boolean);
+            const currency = currencies[0] || "GBP";
+            const gross = sumPennies(combined, "gross_passenger_share");
+            const fees = sumPennies(combined, "service_fee_amount");
+            const net = sumPennies(combined, "driver_net_amount");
+            const paid = sumPennies(combined, "driver_net_amount", row => row.payment_status === "paid_demo");
+            const pending = sumPennies(combined, "driver_net_amount", row => !row.payment_status || row.payment_status === "pending");
+            const failedCount = combined.filter(row => row.payment_status === "failed_demo").length;
+
+            document.getElementById("driver-summary-gross").textContent = money(gross, currency);
+            document.getElementById("driver-summary-fees").textContent = money(fees, currency);
+            document.getElementById("driver-summary-net").textContent = money(net, currency);
+            document.getElementById("driver-summary-paid").textContent = money(paid, currency);
+            document.getElementById("driver-summary-pending").textContent = money(pending, currency);
+            document.getElementById("driver-summary-failed").textContent = String(failedCount);
+            summary.hidden = combined.length === 0;
+            paymentEmpty.hidden = combined.length !== 0;
+            basePaymentEmpty.hidden = payments.length !== 0 || adjustments.length === 0;
+            adjustmentEmpty.hidden = adjustments.length !== 0 || payments.length === 0;
+        }
+
+        function renderRecords() {
+            paymentList.replaceChildren();
+            adjustmentList.replaceChildren();
+            payments.forEach(payment => paymentList.appendChild(renderPaymentCard(payment)));
+            adjustments.forEach(adjustment => adjustmentList.appendChild(renderAdjustmentCard(adjustment)));
+            renderSummary();
+        }
+
+        async function getToken() {
+            if (!window.Clerk) throw new Error("Clerk authentication is unavailable. Refresh the page and try again.");
+            await window.Clerk.load();
+            if (!window.Clerk.session) throw new Error("Please sign in before viewing driver payments.");
+            const token = await window.Clerk.session.getToken();
+            if (!token) throw new Error("Your session could not be verified. Please sign in again.");
+            return token;
+        }
+
+        async function loadDriverPayments() {
+            if (isLoading) return;
+            isLoading = true;
+            refreshButton.disabled = true;
+            refreshButton.textContent = "Loading...";
+            setMessage("Retrieving contributions linked to your ride offers...");
+
+            try {
+                const token = await getToken();
+                const response = await fetch("/api/my-driver-ride-payments", {
+                    method: "GET",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        Accept: "application/json"
+                    },
+                    credentials: "same-origin"
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || "Unable to retrieve driver contribution records.");
+                if (!Array.isArray(data.payments) || !Array.isArray(data.adjustments)) {
+                    throw new Error("The server returned an unexpected driver payment response.");
+                }
+                payments = data.payments;
+                adjustments = data.adjustments;
+                renderRecords();
+                const count = payments.length + adjustments.length;
+                setMessage(
+                    count
+                        ? `${payments.length} journey contribution record(s) and ${adjustments.length} adjustment record(s) retrieved.`
+                        : "No passenger contribution records are available for your ride offers yet.",
+                    count ? "success" : ""
+                );
+            } catch (error) {
+                console.error("Driver contribution retrieval failed:", error);
+                payments = [];
+                adjustments = [];
+                renderRecords();
+                setMessage(error.message || "Unable to retrieve driver contribution records.", "error");
+            } finally {
+                isLoading = false;
+                refreshButton.disabled = false;
+                refreshButton.textContent = "↻ Refresh contributions";
+            }
+        }
+
+        refreshButton.addEventListener("click", loadDriverPayments);
+        document.addEventListener("DOMContentLoaded", loadDriverPayments);
+    })();
+    </script>
+
+    <!-- =====================================
+         PASSENGER PAYMENT JAVASCRIPT
+    ====================================== -->
+
+    <script>
+    (() => {
+        "use strict";
+
+        const paymentList = document.getElementById(
+            "passenger-payment-list"
+        );
+
+        const paymentMessage = document.getElementById(
+            "passenger-payment-message"
+        );
+
+        const emptyState = document.getElementById(
+            "passenger-payment-empty"
+        );
+
+        const refreshButton = document.getElementById(
+            "refresh-passenger-payments"
+        );
+
+        const adjustmentList = document.getElementById(
+    "passenger-adjustment-list"
+);
+
+const adjustmentMessage = document.getElementById(
+    "passenger-adjustment-message"
+);
+
+const adjustmentEmptyState = document.getElementById(
+    "passenger-adjustment-empty"
+);
+
+const adjustmentRefreshButton = document.getElementById(
+    "refresh-passenger-adjustments"
+);
+
+        if (
+    !paymentList ||
+    !paymentMessage ||
+    !emptyState ||
+    !refreshButton ||
+    !adjustmentList ||
+    !adjustmentMessage ||
+    !adjustmentEmptyState ||
+    !adjustmentRefreshButton
+) {
+    return;
+}
+
+        let payments = [];
+        let loading = false;
+
+        let adjustments = [];
+        let loadingAdjustments = false;
+
+        // -----------------------------------------
+        // Authentication
+        // -----------------------------------------
+
+        async function getSessionToken() {
+            if (!window.Clerk) {
+                throw new Error(
+                    "Clerk authentication is unavailable. Please refresh the page."
+                );
+            }
+
+            await window.Clerk.load();
+
+            if (!window.Clerk.session) {
+                throw new Error(
+                    "Please sign in before viewing your passenger payments."
+                );
+            }
+
+            const token = await window.Clerk.session.getToken();
+
+            if (!token) {
+                throw new Error(
+                    "Your session could not be verified. Please sign in again."
+                );
+            }
+
+            return token;
+        }
+
+        // -----------------------------------------
+        // Display helpers
+        // -----------------------------------------
+
+        function showMessage(message, type = "") {
+            paymentMessage.textContent = message;
+            paymentMessage.className =
+                `payment-status-message ${type}`.trim();
+        }
+
+        function formatMoney(value, currency = "GBP") {
+            if (
+                value === null ||
+                value === undefined ||
+                value === ""
+            ) {
+                return "Not available";
+            }
+
+            const amount = Number(value);
+
+            if (!Number.isFinite(amount)) {
+                return "Not available";
+            }
+
+            const safeCurrency =
+                /^[A-Z]{3}$/.test(String(currency))
+                    ? String(currency)
+                    : "GBP";
+
+            try {
+                return new Intl.NumberFormat("en-GB", {
+                    style: "currency",
+                    currency: safeCurrency
+                }).format(amount);
+
+            } catch (error) {
+                return `${amount.toFixed(2)} ${safeCurrency}`;
+            }
+        }
+
+        function formatDate(value) {
+            if (!value) return "Date unavailable";
+
+            const dateString = String(value);
+            let date;
+
+            if (/^\d{4}-\d{2}-\d{2}$/.test(dateString)) {
+                date = new Date(`${dateString}T00:00:00`);
+            } else {
+                date = new Date(dateString);
+            }
+
+            if (Number.isNaN(date.getTime())) {
+                return dateString;
+            }
+
+            return new Intl.DateTimeFormat("en-GB", {
+                day: "numeric",
+                month: "long",
+                year: "numeric"
+            }).format(date);
+        }
+
+        function formatTime(value) {
+            if (!value) return "Time unavailable";
+
+            const match = String(value).match(
+                /^(\d{2}):(\d{2})/
+            );
+
+            return match
+                ? `${match[1]}:${match[2]}`
+                : String(value);
+        }
+
+        function getPaymentStatus(status) {
+            switch (status) {
+                case "paid_demo":
+                    return {
+                        label: "Paid (demo)",
+                        className: "paid"
+                    };
+
+                case "failed_demo":
+                    return {
+                        label: "Failed (demo)",
+                        className: "failed"
+                    };
+
+                case "pending":
+                default:
+                    return {
+                        label: "Pending passenger action",
+                        className: ""
+                    };
+            }
+        }
+
+        function createPaymentMetric(label, value, extraClass = "") {
+            const container = document.createElement("div");
+
+            container.className =
+                `payment-breakdown-item ${extraClass}`.trim();
+
+            const heading = document.createElement("span");
+            heading.textContent = label;
+
+            const amount = document.createElement("strong");
+            amount.textContent = value;
+
+            container.append(heading, amount);
+
+            return container;
+        }
+
+        // -----------------------------------------
+        // Render an individual payment record
+        // -----------------------------------------
+
+        function renderPaymentCard(payment) {
+            const card = document.createElement("article");
+            card.className = "passenger-payment-card";
+            card.dataset.paymentRecordId = String(payment.id);
+
+            const currency = payment.currency || "GBP";
+
+            // Header and status
+            const top = document.createElement("div");
+            top.className = "passenger-payment-top";
+
+            const title = document.createElement("h3");
+            title.textContent =
+                `Journey contribution #${payment.id}`;
+
+            const statusInfo = getPaymentStatus(
+                payment.payment_status
+            );
+
+            const statusBadge = document.createElement("span");
+            statusBadge.className =
+                `payment-status-badge ${statusInfo.className}`.trim();
+
+            statusBadge.textContent = statusInfo.label;
+
+            top.append(title, statusBadge);
+
+            // Route details
+            const route = document.createElement("p");
+            route.className = "payment-route";
+
+            const routeHeading = document.createElement("strong");
+            routeHeading.textContent = "Your journey: ";
+
+            route.appendChild(routeHeading);
+            route.appendChild(
+                document.createTextNode(
+                    `${payment.origin_address || "Pickup unavailable"} → ` +
+                    `${payment.destination_address || "Destination unavailable"}`
+                )
+            );
+
+            // Trip information
+            const meta = document.createElement("div");
+            meta.className = "payment-meta";
+
+            const driver = document.createElement("span");
+            driver.textContent =
+                `Driver: ${payment.driver_name || "SmartRide driver"}`;
+
+            const date = document.createElement("span");
+            date.textContent =
+                formatDate(payment.travel_date);
+
+            const time = document.createElement("span");
+            time.textContent =
+                formatTime(payment.departure_time);
+
+            const seats = document.createElement("span");
+            seats.textContent =
+                `${payment.passenger_count ?? "?"} passenger seat(s)`;
+
+            meta.append(driver, date, time, seats);
+
+            // Financial breakdown
+            const breakdown = document.createElement("div");
+            breakdown.className = "payment-breakdown";
+
+            breakdown.append(
+                createPaymentMetric(
+                    "Estimated journey cost",
+                    formatMoney(
+                        payment.estimated_total_cost,
+                        currency
+                    )
+                ),
+
+                createPaymentMetric(
+                    "Your total contribution",
+                    formatMoney(
+                        payment.gross_passenger_share,
+                        currency
+                    ),
+                    "payment-total-item"
+                ),
+
+                createPaymentMetric(
+                    "SmartRide service fee (5%)",
+                    formatMoney(
+                        payment.service_fee_amount,
+                        currency
+                    )
+                ),
+
+                createPaymentMetric(
+                    "Driver receives",
+                    formatMoney(
+                        payment.driver_net_amount,
+                        currency
+                    )
+                )
+            );
+
+            const explanation = document.createElement("p");
+            explanation.className = "payment-fee-explanation";
+
+            explanation.textContent =
+                "The service fee is deducted from your contribution " +
+                "before the driver receives their net amount. " +
+                "It is not added as an extra charge.";
+
+            card.append(
+                top,
+                route,
+                meta,
+                breakdown,
+                explanation
+            );
+
+            // -------------------------------------
+            // Simulated payment actions
+            // -------------------------------------
+
+            if (payment.payment_status !== "paid_demo") {
+                const actions = document.createElement("div");
+                actions.className = "payment-actions";
+
+                const successButton =
+                    document.createElement("button");
+
+                successButton.type = "button";
+                successButton.className =
+                    "payment-action-button success";
+
+                successButton.textContent =
+                    "Simulate successful payment";
+
+                successButton.addEventListener("click", () => {
+                    updatePaymentStatus(
+                        payment.id,
+                        "paid_demo",
+                        actions
+                    );
+                });
+
+                const failureButton =
+                    document.createElement("button");
+
+                failureButton.type = "button";
+                failureButton.className =
+                    "payment-action-button failure";
+
+                failureButton.textContent =
+                    "Simulate failed payment";
+
+                failureButton.addEventListener("click", () => {
+                    updatePaymentStatus(
+                        payment.id,
+                        "failed_demo",
+                        actions
+                    );
+                });
+
+                actions.append(successButton, failureButton);
+                card.appendChild(actions);
+
+            } else {
+                const completedNotice =
+                    document.createElement("p");
+
+                completedNotice.className =
+                    "payment-fee-explanation";
+
+                completedNotice.textContent =
+                    "This contribution has been marked as paid in the academic demo. " +
+                    "Its status cannot be changed.";
+
+                card.appendChild(completedNotice);
+            }
+
+            return card;
+        }
+
+        // -----------------------------------------
+// UNEXPECTED TRIP COST ADJUSTMENTS
+// -----------------------------------------
+
+function showAdjustmentMessage(message, type = "") {
+    adjustmentMessage.textContent = message;
+
+    adjustmentMessage.className =
+        `payment-status-message ${type}`.trim();
+}
+
+function getIncidentLabel(incidentType) {
+    const labels = {
+        traffic: "Unexpected traffic",
+        accident: "Road accident",
+        road_closure: "Road closure",
+        vehicle_issue: "Vehicle issue",
+        other: "Other unexpected expense"
+    };
+
+    return labels[incidentType] || "Unexpected trip expense";
+}
+
+function renderAdjustmentCard(adjustment) {
+    const card = document.createElement("article");
+
+    card.className = "passenger-payment-card";
+
+    card.dataset.adjustmentPaymentId =
+        String(adjustment.adjustment_payment_id);
+
+    const currency = adjustment.currency || "GBP";
+
+    // Header and payment status
+    const top = document.createElement("div");
+    top.className = "passenger-payment-top";
+
+    const title = document.createElement("h3");
+
+    title.textContent =
+        `Cost adjustment #${adjustment.adjustment_id}`;
+
+    const statusInfo = getPaymentStatus(
+        adjustment.payment_status
+    );
+
+    const statusBadge = document.createElement("span");
+
+    statusBadge.className =
+        `payment-status-badge ${statusInfo.className}`.trim();
+
+    statusBadge.textContent = statusInfo.label;
+
+    top.append(title, statusBadge);
+
+    // Journey route
+    const route = document.createElement("p");
+    route.className = "payment-route";
+
+    const routeHeading = document.createElement("strong");
+    routeHeading.textContent = "Your journey: ";
+
+    route.append(
+        routeHeading,
+        document.createTextNode(
+            `${adjustment.origin_address || "Pickup unavailable"} → ` +
+            `${adjustment.destination_address || "Destination unavailable"}`
+        )
+    );
+
+    // Journey metadata
+    const meta = document.createElement("div");
+    meta.className = "payment-meta";
+
+    const driver = document.createElement("span");
+    driver.textContent =
+        `Driver: ${adjustment.driver_name || "SmartRide driver"}`;
+
+    const incident = document.createElement("span");
+    incident.textContent =
+        `Incident: ${getIncidentLabel(adjustment.incident_type)}`;
+
+    const date = document.createElement("span");
+    date.textContent = formatDate(adjustment.travel_date);
+
+    const time = document.createElement("span");
+    time.textContent = formatTime(adjustment.departure_time);
+
+    const seats = document.createElement("span");
+    seats.textContent =
+        `${adjustment.passenger_count ?? "?"} passenger seat(s)`;
+
+    meta.append(driver, incident, date, time, seats);
+
+    // Driver's explanation
+    const explanation = document.createElement("p");
+
+    explanation.className = "payment-fee-explanation";
+
+    explanation.textContent =
+        adjustment.description || "No additional explanation provided.";
+
+    // Financial breakdown
+    const breakdown = document.createElement("div");
+
+    breakdown.className = "payment-breakdown";
+
+    breakdown.append(
+        createPaymentMetric(
+            "Total unexpected trip cost",
+            formatMoney(
+                adjustment.additional_total_cost,
+                currency
+            )
+        ),
+
+        createPaymentMetric(
+            "Your additional contribution",
+            formatMoney(
+                adjustment.gross_passenger_share,
+                currency
+            ),
+            "payment-total-item"
+        ),
+
+        createPaymentMetric(
+            "SmartRide service fee (5%)",
+            formatMoney(
+                adjustment.service_fee_amount,
+                currency
+            )
+        ),
+
+        createPaymentMetric(
+            "Driver receives",
+            formatMoney(
+                adjustment.driver_net_amount,
+                currency
+            )
+        )
+    );
+
+    const feeExplanation = document.createElement("p");
+
+    feeExplanation.className = "payment-fee-explanation";
+
+    feeExplanation.textContent =
+        "The service fee is deducted from your additional contribution " +
+        "before the driver receives their net amount. It is not an extra charge.";
+
+    card.append(
+        top,
+        route,
+        meta,
+        explanation,
+        breakdown,
+        feeExplanation
+    );
+
+    // Simulated adjustment payment actions
+    if (adjustment.payment_status !== "paid_demo") {
+        const actions = document.createElement("div");
+
+        actions.className = "payment-actions";
+
+        const successButton = document.createElement("button");
+
+        successButton.type = "button";
+
+        successButton.className =
+            "payment-action-button success";
+
+        successButton.textContent =
+            "Simulate successful adjustment payment";
+
+        successButton.addEventListener("click", () => {
+            updateAdjustmentStatus(
+                adjustment.adjustment_payment_id,
+                "paid_demo",
+                actions
+            );
+        });
+
+        const failureButton = document.createElement("button");
+
+        failureButton.type = "button";
+
+        failureButton.className =
+            "payment-action-button failure";
+
+        failureButton.textContent =
+            "Simulate failed adjustment payment";
+
+        failureButton.addEventListener("click", () => {
+            updateAdjustmentStatus(
+                adjustment.adjustment_payment_id,
+                "failed_demo",
+                actions
+            );
+        });
+
+        actions.append(successButton, failureButton);
+
+        card.appendChild(actions);
+
+    } else {
+        const completedNotice = document.createElement("p");
+
+        completedNotice.className = "payment-fee-explanation";
+
+        completedNotice.textContent =
+            "This adjustment has been marked as paid in the academic demo. " +
+            "Its status cannot be changed.";
+
+        card.appendChild(completedNotice);
+    }
+
+    return card;
+}
+
+
+// -----------------------------------------
+// Render adjustment records
+// -----------------------------------------
+
+function renderAdjustments() {
+    adjustmentList.replaceChildren();
+
+    adjustmentEmptyState.hidden =
+        adjustments.length !== 0;
+
+    if (adjustments.length === 0) {
+        return;
+    }
+
+    const fragment = document.createDocumentFragment();
+
+    adjustments.forEach(adjustment => {
+        fragment.appendChild(
+            renderAdjustmentCard(adjustment)
+        );
+    });
+
+    adjustmentList.appendChild(fragment);
+}
+
+
+// -----------------------------------------
+// Load passenger adjustment records
+// -----------------------------------------
+
+async function loadAdjustments() {
+    if (loadingAdjustments) return;
+
+    loadingAdjustments = true;
+
+    adjustmentRefreshButton.disabled = true;
+
+    adjustmentRefreshButton.textContent = "Loading...";
+
+    showAdjustmentMessage(
+        "Retrieving your unexpected trip cost adjustments..."
+    );
+
+    try {
+        const token = await getSessionToken();
+
+        const response = await fetch(
+            "/api/my-ride-cost-adjustments",
+            {
+                method: "GET",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json"
+                },
+                credentials: "same-origin"
+            }
+        );
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(
+                data.error ||
+                "Unable to retrieve your trip cost adjustments."
+            );
+        }
+
+        if (!Array.isArray(data.adjustments)) {
+            throw new Error(
+                "The server returned an unexpected adjustment response."
+            );
+        }
+
+        adjustments = data.adjustments;
+
+        renderAdjustments();
+
+        if (adjustments.length === 0) {
+            showAdjustmentMessage(
+                "No unexpected trip cost adjustments are available yet."
+            );
+        } else {
+            showAdjustmentMessage(
+                `${data.adjustment_count ?? adjustments.length} trip cost adjustment(s) retrieved successfully.`,
+                "success"
+            );
+        }
+
+    } catch (error) {
+        console.error(
+            "Passenger adjustment retrieval failed:",
+            error
+        );
+
+        adjustments = [];
+
+        renderAdjustments();
+
+        showAdjustmentMessage(
+            error.message ||
+            "Unable to retrieve your trip cost adjustments.",
+            "error"
+        );
+
+    } finally {
+        loadingAdjustments = false;
+
+        adjustmentRefreshButton.disabled = false;
+
+        adjustmentRefreshButton.textContent =
+            "↻ Refresh adjustments";
+    }
+}
+
+
+// -----------------------------------------
+// Update simulated adjustment payment status
+// -----------------------------------------
+
+async function updateAdjustmentStatus(
+    adjustmentPaymentId,
+    newStatus,
+    actionsContainer
+) {
+    if (!adjustmentPaymentId || !actionsContainer) return;
+
+    const actionButtons =
+        actionsContainer.querySelectorAll("button");
+
+    actionButtons.forEach(button => {
+        button.disabled = true;
+    });
+
+    showAdjustmentMessage(
+        "Updating your simulated adjustment payment..."
+    );
+
+    try {
+        const token = await getSessionToken();
+
+        const response = await fetch(
+            `/api/ride-cost-adjustments/${encodeURIComponent(adjustmentPaymentId)}/demo-status`,
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: "application/json",
+                    "Content-Type": "application/json"
+                },
+                credentials: "same-origin",
+                body: JSON.stringify({
+                    payment_status: newStatus
+                })
+            }
+        );
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(
+                data.error ||
+                "Unable to update this simulated adjustment payment."
+            );
+        }
+
+        if (!data.payment) {
+            throw new Error(
+                "The server did not return the updated adjustment payment."
+            );
+        }
+
+        // Reload the authoritative passenger adjustment records.
+        await loadAdjustments();
+
+        showAdjustmentMessage(
+            data.message ||
+            "Simulated adjustment payment updated successfully.",
+            "success"
+        );
+
+    } catch (error) {
+        console.error(
+            "Adjustment payment update failed:",
+            error
+        );
+
+        showAdjustmentMessage(
+            error.message ||
+            "Unable to update your simulated adjustment payment.",
+            "error"
+        );
+
+        actionButtons.forEach(button => {
+            button.disabled = false;
+        });
+    }
+}
+
+        // -----------------------------------------
+        // Render all payment records
+        // -----------------------------------------
+
+        function renderPayments() {
+            paymentList.replaceChildren();
+
+            emptyState.hidden = payments.length !== 0;
+
+            if (payments.length === 0) {
+                return;
+            }
+
+            const fragment =
+                document.createDocumentFragment();
+
+            payments.forEach(payment => {
+                fragment.appendChild(
+                    renderPaymentCard(payment)
+                );
+            });
+
+            paymentList.appendChild(fragment);
+        }
+
+        // -----------------------------------------
+        // Load passenger payment records
+        // -----------------------------------------
+
+        async function loadPayments() {
+            if (loading) return;
+
+            loading = true;
+            refreshButton.disabled = true;
+            refreshButton.textContent = "Loading...";
+
+            showMessage(
+                "Retrieving your passenger cost-sharing records..."
+            );
+
+            try {
+                const token = await getSessionToken();
+
+                const response = await fetch(
+                    "/api/my-ride-payments",
+                    {
+                        method: "GET",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            Accept: "application/json"
+                        },
+                        credentials: "same-origin"
+                    }
+                );
+
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.error ||
+                        "Unable to retrieve your passenger payments."
+                    );
+                }
+
+                if (!Array.isArray(data.payments)) {
+                    throw new Error(
+                        "The server returned an unexpected payment response."
+                    );
+                }
+
+                payments = data.payments;
+
+                renderPayments();
+
+                if (payments.length === 0) {
+                    showMessage(
+                        "No passenger cost-sharing records are available yet."
+                    );
+
+                } else {
+                    showMessage(
+                        `${data.payment_count ?? payments.length} passenger payment record(s) retrieved successfully.`,
+                        "success"
+                    );
+                }
+
+            } catch (error) {
+                console.error(
+                    "Passenger payment retrieval failed:",
+                    error
+                );
+
+                payments = [];
+                renderPayments();
+
+                showMessage(
+                    error.message ||
+                    "Unable to retrieve your passenger payments.",
+                    "error"
+                );
+
+            } finally {
+                loading = false;
+                refreshButton.disabled = false;
+                refreshButton.textContent = "↻ Refresh payments";
+            }
+        }
+
+        // -----------------------------------------
+        // Update simulated payment status
+        // -----------------------------------------
+
+        async function updatePaymentStatus(
+            paymentId,
+            newStatus,
+            actionsContainer
+        ) {
+            if (!paymentId || !actionsContainer) return;
+
+            const actionButtons =
+                actionsContainer.querySelectorAll("button");
+
+            actionButtons.forEach(button => {
+                button.disabled = true;
+            });
+
+            showMessage(
+                "Updating your simulated payment status..."
+            );
+
+            try {
+                const token = await getSessionToken();
+
+                const response = await fetch(
+                    `/api/ride-payments/${encodeURIComponent(paymentId)}/demo-status`,
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            Accept: "application/json",
+                            "Content-Type": "application/json"
+                        },
+                        credentials: "same-origin",
+                        body: JSON.stringify({
+                            payment_status: newStatus
+                        })
+                    }
+                );
+
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.error ||
+                        "Unable to update this simulated payment."
+                    );
+                }
+
+                if (!data.payment) {
+                    throw new Error(
+                        "The server did not return the updated payment record."
+                    );
+                }
+
+                // Replace only the record returned by the server.
+                payments = payments.map(payment => {
+    if (String(payment.id) !== String(paymentId)) {
+        return payment;
+    }
+
+    // Preserve journey information when the status API
+    // returns only the updated payment fields.
+    const updatedPayment = { ...payment };
+
+    Object.entries(data.payment).forEach(([key, value]) => {
+        if (value !== null && value !== undefined && value !== "") {
+            updatedPayment[key] = value;
+        }
+    });
+
+    return updatedPayment;
+});
+
+                renderPayments();
+
+                showMessage(
+                    data.message ||
+                    "Simulated payment status updated successfully.",
+                    "success"
+                );
+
+            } catch (error) {
+                console.error(
+                    "Simulated payment update failed:",
+                    error
+                );
+
+                showMessage(
+                    error.message ||
+                    "Unable to update your simulated payment.",
+                    "error"
+                );
+
+                actionButtons.forEach(button => {
+                    button.disabled = false;
+                });
+            }
+        }
+
+        // -----------------------------------------
+        // Event listeners
+        // -----------------------------------------
+
+        refreshButton.addEventListener(
+    "click",
+    loadPayments
+);
+
+adjustmentRefreshButton.addEventListener(
+    "click",
+    loadAdjustments
+);
+
+// Load both passenger payment sections.
+document.addEventListener(
+    "DOMContentLoaded",
+    () => {
+        loadPayments();
+        loadAdjustments();
+    }
+);
+
+    })();
+    </script>
+
+
+<script>
+(() => {
+    "use strict";
+
+    const passengerList = document.getElementById(
+        "passenger-bookings-list"
+    );
+
+    const driverList = document.getElementById(
+        "driver-booking-requests-list"
+    );
+
+    const message = document.getElementById(
+        "booking-management-message"
+    );
+
+    if (!passengerList || !message) return;
+
+    function showMessage(text, type = "") {
+        message.textContent = text;
+        message.className =
+            `payment-status-message ${type}`.trim();
+    }
+
+    async function getToken() {
+        if (!window.Clerk) {
+            throw new Error("Clerk authentication is unavailable.");
+        }
+
+        await window.Clerk.load();
+
+        if (!window.Clerk.session) {
+            throw new Error("Please sign in to manage your bookings.");
+        }
+
+        const token = await window.Clerk.session.getToken();
+
+        if (!token) {
+            throw new Error("Your session could not be verified.");
+        }
+
+        return token;
+    }
+
+    async function apiRequest(path, method = "GET", body = null) {
+        const token = await getToken();
+
+        const options = {
+            method,
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: "application/json"
+            },
+            credentials: "same-origin"
+        };
+
+        if (body !== null) {
+            options.headers["Content-Type"] = "application/json";
+            options.body = JSON.stringify(body);
+        }
+
+        const response = await fetch(path, options);
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(
+                data.error || "The requested operation failed."
+            );
+        }
+
+        return data;
+    }
+
+    function element(tag, className, text) {
+        const node = document.createElement(tag);
+
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+
+        return node;
+    }
+
+    function addMeta(container, text) {
+        container.appendChild(
+            element("span", "", text)
+        );
+    }
+
+    function formatDate(value) {
+        if (!value) return "Date unavailable";
+
+        const date = new Date(`${value}T00:00:00`);
+
+        if (Number.isNaN(date.getTime())) {
+            return String(value);
+        }
+
+        return new Intl.DateTimeFormat("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric"
+        }).format(date);
+    }
+
+    function formatTime(value) {
+        if (!value) return "Time unavailable";
+
+        const match = String(value).match(/^(\d{2}):(\d{2})/);
+
+        return match
+            ? `${match[1]}:${match[2]}`
+            : String(value);
+    }
+
+    function createBookingCard(booking) {
+        const card = element("article", "dashboard-item");
+
+        const top = element("div", "dashboard-item-top");
+
+        top.append(
+            element("span", "dashboard-item-label",
+                `Booking #${booking.id}`),
+            element("span", "dashboard-status", booking.status)
+        );
+
+        const route = element("div", "payment-route");
+
+        const journey = element("strong", "", "Your journey: ");
+
+        route.append(
+            journey,
+            document.createTextNode(
+                `${booking.passenger_origin_address || "Pickup unavailable"} → ` +
+                `${booking.passenger_destination_address || "Destination unavailable"}`
+            )
+        );
+
+        const driverRoute = element("p", "payment-route");
+
+        driverRoute.textContent =
+            `Driver route: ${booking.driver_origin_address || "Unavailable"} → ` +
+            `${booking.driver_destination_address || "Unavailable"}`;
+
+        const meta = element("div", "payment-meta");
+
+        addMeta(meta, `Driver: ${booking.driver_name || "SmartRide driver"}`);
+        addMeta(meta, formatDate(booking.travel_date));
+        addMeta(meta, formatTime(booking.departure_time));
+        addMeta(meta, `${booking.passenger_count} seat(s)`);
+
+        const actions = element("div", "payment-actions");
+
+        if (["pending", "confirmed"].includes(booking.status)) {
+            const cancel = element(
+                "button",
+                "payment-action-button failure",
+                "Cancel booking"
+            );
+
+            cancel.type = "button";
+            cancel.dataset.cancelBookingId = booking.id;
+
+            actions.appendChild(cancel);
+        }
+
+        const statusDescription = {
+            pending: "Waiting for the driver to respond.",
+            confirmed: "Your booking is confirmed and seats are reserved.",
+            rejected: "The driver rejected this booking.",
+            cancelled: "This booking has been cancelled."
+        };
+
+        card.append(
+            top,
+            route,
+            driverRoute,
+            meta,
+            element(
+                "p",
+                "payment-fee-explanation",
+                statusDescription[booking.status] ||
+                "Booking status: " + booking.status
+            )
+        );
+
+        if (actions.childElementCount) {
+            card.appendChild(actions);
+        }
+
+        return card;
+    }
+
+    function renderPassengerBookings(bookings) {
+        passengerList.replaceChildren();
+
+        if (!bookings.length) {
+            passengerList.appendChild(
+                element(
+                    "div",
+                    "dashboard-empty",
+                    "You haven't submitted any booking requests yet."
+                )
+            );
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        bookings.forEach(booking => {
+            fragment.appendChild(createBookingCard(booking));
+        });
+
+        passengerList.appendChild(fragment);
+    }
+
+    function createDriverBookingCard(booking) {
+        const card = element("article", "dashboard-item");
+
+        const top = element("div", "dashboard-item-top");
+
+        top.append(
+            element(
+                "span",
+                "dashboard-item-label",
+                `Booking #${booking.id}`
+            ),
+            element(
+                "span",
+                "dashboard-status",
+                "Pending"
+            )
+        );
+
+        const passenger = element(
+            "h3",
+            "",
+            booking.passenger_name || "SmartRide student"
+        );
+
+        const university = element(
+            "p",
+            "payment-route",
+            booking.passenger_university || "University unavailable"
+        );
+
+        const route = element("p", "payment-route");
+
+        route.textContent =
+            `${booking.passenger_origin_address} → ` +
+            `${booking.passenger_destination_address}`;
+
+        const meta = element("div", "payment-meta");
+
+        addMeta(meta, formatDate(booking.travel_date));
+        addMeta(meta, formatTime(booking.departure_time));
+        addMeta(meta, `${booking.passenger_count} requested seat(s)`);
+        addMeta(
+            meta,
+            `${booking.available_seats - booking.reserved_seats} seat(s) currently free`
+        );
+
+        const actions = element("div", "payment-actions");
+
+        const accept = element(
+            "button",
+            "payment-action-button success",
+            "Accept booking"
+        );
+
+        accept.type = "button";
+        accept.dataset.bookingAction = "accept";
+        accept.dataset.bookingId = booking.id;
+
+        const reject = element(
+            "button",
+            "payment-action-button failure",
+            "Reject booking"
+        );
+
+        reject.type = "button";
+        reject.dataset.bookingAction = "reject";
+        reject.dataset.bookingId = booking.id;
+
+        actions.append(accept, reject);
+
+        card.append(
+            top,
+            passenger,
+            university,
+            route,
+            meta,
+            actions
+        );
+
+        return card;
+    }
+
+    function renderDriverRequests(bookings) {
+        if (!driverList) return;
+
+        driverList.replaceChildren();
+
+        if (!bookings.length) {
+            driverList.appendChild(
+                element(
+                    "div",
+                    "dashboard-empty",
+                    "You don't have any pending booking requests."
+                )
+            );
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        bookings.forEach(booking => {
+            fragment.appendChild(createDriverBookingCard(booking));
+        });
+
+        driverList.appendChild(fragment);
+    }
+
+    async function loadPassengerBookings() {
+        showMessage("Loading your booking history...");
+
+        try {
+            const data = await apiRequest("/api/my-bookings");
+
+            if (!Array.isArray(data.bookings)) {
+                throw new Error("Unexpected booking response.");
+            }
+
+            renderPassengerBookings(data.bookings);
+
+            showMessage(
+                `${data.booking_count ?? data.bookings.length} booking record(s) loaded.`,
+                "success"
+            );
+
+        } catch (error) {
+            console.error("Passenger booking retrieval failed:", error);
+
+            passengerList.replaceChildren();
+
+            showMessage(error.message, "error");
+        }
+    }
+
+    async function loadDriverRequests() {
+        if (!driverList) return;
+
+        driverList.replaceChildren(
+            element("div", "dashboard-empty", "Loading requests...")
+        );
+
+        try {
+            const data = await apiRequest("/api/my-booking-requests");
+
+            if (!Array.isArray(data.bookings)) {
+                throw new Error("Unexpected driver booking response.");
+            }
+
+            renderDriverRequests(data.bookings);
+
+        } catch (error) {
+            console.error("Driver booking retrieval failed:", error);
+
+            driverList.replaceChildren(
+                element("div", "dashboard-empty", error.message)
+            );
+        }
+    }
+
+    function askCancellationReason(type) {
+        const reason = window.prompt(
+            `Why are you cancelling this ${type}?`
+        );
+
+        if (reason === null) return null;
+
+        const cleaned = reason.trim();
+
+        if (!cleaned || cleaned.length > 500) {
+            showMessage(
+                "Please enter a reason between 1 and 500 characters.",
+                "error"
+            );
+            return null;
+        }
+
+        if (!window.confirm(
+            `Are you sure you want to cancel this ${type}?`
+        )) {
+            return null;
+        }
+
+        return cleaned;
+    }
+
+    async function performCancellation(path, type) {
+        const reason = askCancellationReason(type);
+
+        if (reason === null) return;
+
+        showMessage(`Cancelling ${type}...`);
+
+        try {
+            const data = await apiRequest(
+                path,
+                "POST",
+                { reason }
+            );
+
+            showMessage(
+                data.message || `${type} cancelled successfully.`,
+                "success"
+            );
+
+            window.location.reload();
+
+        } catch (error) {
+            showMessage(error.message, "error");
+        }
+    }
+
+    async function handleBookingDecision(bookingId, action) {
+        const label = action === "accept" ? "accept" : "reject";
+
+        if (!window.confirm(
+            `Are you sure you want to ${label} booking #${bookingId}?`
+        )) {
+            return;
+        }
+
+        showMessage(
+            `${label === "accept" ? "Accepting" : "Rejecting"} booking...`
+        );
+
+        try {
+            const data = await apiRequest(
+                `/api/bookings/${encodeURIComponent(bookingId)}/${action}`,
+                "POST"
+            );
+
+            showMessage(
+                data.message || "Booking updated successfully.",
+                "success"
+            );
+
+            window.location.reload();
+
+        } catch (error) {
+            showMessage(error.message, "error");
+        }
+    }
+
+    // Booking decisions and all cancellation actions.
+    document.addEventListener("click", event => {
+        const target = event.target.closest("button");
+
+        if (!target) return;
+
+        if (target.dataset.bookingAction) {
+            handleBookingDecision(
+                target.dataset.bookingId,
+                target.dataset.bookingAction
+            );
+            return;
+        }
+
+        if (target.dataset.cancelBookingId) {
+            performCancellation(
+                `/api/bookings/${encodeURIComponent(target.dataset.cancelBookingId)}/cancel`,
+                "booking"
+            );
+            return;
+        }
+
+        if (target.dataset.cancelRequestId) {
+            performCancellation(
+                `/api/ride-requests/${encodeURIComponent(target.dataset.cancelRequestId)}/cancel`,
+                "ride request"
+            );
+            return;
+        }
+
+        if (target.dataset.cancelOfferId) {
+            performCancellation(
+                `/api/ride-offers/${encodeURIComponent(target.dataset.cancelOfferId)}/cancel`,
+                "ride offer"
+            );
+        }
+    });
+
+  document.addEventListener("DOMContentLoaded", () => {
+  loadPassengerBookings();
+  loadDriverRequests();
+});
+})();
+</script>
+
+
+
+<script>
+(() => {
+    "use strict";
+    const form = document.getElementById("vehicle-management-form");
+    const list = document.getElementById("registered-vehicles-list");
+    if (!form || !list) return;
+
+    const message = document.getElementById("vehicle-management-message");
+    const editId = document.getElementById("vehicle-edit-id");
+    const saveButton = document.getElementById("vehicle-save-button");
+    const cancelButton = document.getElementById("vehicle-cancel-edit");
+    const field = id => document.getElementById(id);
+
+    function setMessage(text, error = false) {
+        message.textContent = text;
+        message.style.color = error ? "#b33e37" : "#16845f";
+    }
+
+    function resetForm() {
+        form.reset();
+        editId.value = "";
+        saveButton.textContent = "Register vehicle";
+        cancelButton.hidden = true;
+    }
+
+    function readPayload() {
+        return {
+            make: field("vehicle-make").value.trim(),
+            model: field("vehicle-model").value.trim(),
+            model_year: field("vehicle-year").value,
+            colour: field("vehicle-colour").value.trim(),
+            registration_number: field("vehicle-registration").value.trim(),
+            passenger_capacity: field("vehicle-capacity").value,
+            body_type: field("vehicle-body-type").value,
+            fuel_type: field("vehicle-fuel").value,
+            luggage_capacity: field("vehicle-luggage").value.trim(),
+            photo_url: field("vehicle-photo").value.trim(),
+            pets_allowed: field("vehicle-pets").checked,
+            bike_rack_available: field("vehicle-bike-rack").checked,
+            accessibility_features: []
+        };
+    }
+
+    function startEdit(vehicle) {
+        editId.value = vehicle.id;
+        field("vehicle-make").value = vehicle.make || "";
+        field("vehicle-model").value = vehicle.model || "";
+        field("vehicle-year").value = vehicle.model_year || "";
+        field("vehicle-colour").value = vehicle.colour || "";
+        field("vehicle-registration").value = vehicle.registration_number || "";
+        field("vehicle-capacity").value = vehicle.passenger_capacity || "";
+        field("vehicle-body-type").value = vehicle.body_type || "other";
+        field("vehicle-fuel").value = vehicle.fuel_type || "";
+        field("vehicle-luggage").value = vehicle.luggage_capacity || "";
+        field("vehicle-photo").value = vehicle.photo_url || "";
+        field("vehicle-pets").checked = Boolean(vehicle.pets_allowed);
+        field("vehicle-bike-rack").checked = Boolean(vehicle.bike_rack_available);
+        saveButton.textContent = "Save vehicle changes";
+        cancelButton.hidden = false;
+        form.scrollIntoView({behavior:"smooth", block:"center"});
+    }
+
+    function renderVehicles(vehicles) {
+        list.replaceChildren();
+        if (!vehicles.length) {
+            const empty = document.createElement("div");
+            empty.className = "dashboard-empty";
+            empty.textContent = "You haven't registered a vehicle yet. Add one above to link it to your ride offers.";
+            list.appendChild(empty);
+            return;
+        }
+        vehicles.forEach(vehicle => {
+            const card = document.createElement("article");
+            card.className = "feature-trip-card";
+            const title = document.createElement("h3");
+            title.textContent = `${vehicle.make} ${vehicle.model} (${vehicle.model_year})`;
+            const details = document.createElement("p");
+            details.textContent = `${vehicle.colour} · ${vehicle.registration_number} · ${vehicle.passenger_capacity} passenger seats · ${vehicle.body_type || "Other"}`;
+            const status = document.createElement("p");
+            status.className = "feature-muted";
+            status.textContent = vehicle.is_active ? "Active vehicle" : "Inactive vehicle";
+            card.append(title, details, status);
+            if (vehicle.is_active) {
+                const actions = document.createElement("div");
+                actions.className = "feature-actions";
+                const edit = document.createElement("button");
+                edit.type = "button";
+                edit.className = "secondary";
+                edit.textContent = "Edit";
+                edit.addEventListener("click", () => startEdit(vehicle));
+                const deactivate = document.createElement("button");
+                deactivate.type = "button";
+                deactivate.className = "danger";
+                deactivate.textContent = "Deactivate";
+                deactivate.addEventListener("click", () => deactivateVehicle(vehicle.id));
+                actions.append(edit, deactivate);
+                card.appendChild(actions);
+            }
+            list.appendChild(card);
+        });
+    }
+
+    async function loadVehicles() {
+        try {
+            const response = await fetch("/api/my-vehicles");
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || "Unable to load vehicles.");
+            renderVehicles(data.vehicles || []);
+        } catch (error) {
+            list.textContent = error.message;
+        }
+    }
+
+    async function deactivateVehicle(id) {
+        if (!window.confirm("Deactivate this vehicle? It will remain in historical records and cannot be selected for new ride offers.")) return;
+        try {
+            const response = await fetch(`/api/vehicles/${encodeURIComponent(id)}`, {method:"DELETE"});
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || "Unable to deactivate vehicle.");
+            setMessage(data.message || "Vehicle deactivated.");
+            await loadVehicles();
+        } catch (error) {
+            setMessage(error.message, true);
+        }
+    }
+
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const id = editId.value;
+        const url = id ? `/api/vehicles/${encodeURIComponent(id)}` : "/api/my-vehicles";
+        try {
+            saveButton.disabled = true;
+            const response = await fetch(url, {
+                method: id ? "PUT" : "POST",
+                headers: {"Content-Type":"application/json"},
+                body: JSON.stringify(readPayload())
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || "Unable to save vehicle.");
+            setMessage(data.message || "Vehicle saved.");
+            resetForm();
+            await loadVehicles();
+        } catch (error) {
+            setMessage(error.message, true);
+        } finally {
+            saveButton.disabled = false;
+        }
+    });
+
+    cancelButton.addEventListener("click", resetForm);
+    loadVehicles();
+})();
+</script>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="{{ url_for('static', filename='js/trip-engagement.js') }}"></script>
+<script>
+(() => {
+    "use strict";
+
+    const modeButtons = Array.from(document.querySelectorAll("[data-user-mode]"));
+    const modeDescription = document.getElementById("dashboard-mode-description");
+    const modeCopy = {
+        passenger: "Find a student driver, manage your ride requests and follow confirmed journeys.",
+        driver: "Share planned journeys, manage seats and respond to compatible student requests."
+    };
+    function setUserMode(mode) {
+        if (!Object.prototype.hasOwnProperty.call(modeCopy, mode)) mode = "passenger";
+        document.body.dataset.userMode = mode;
+        modeButtons.forEach(button => {
+            const active = button.dataset.userMode === mode;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-pressed", String(active));
+        });
+        if (modeDescription) modeDescription.textContent = modeCopy[mode];
+        try { localStorage.setItem("smartride-dashboard-mode", mode); } catch (_) {}
+    }
+    modeButtons.forEach(button => button.addEventListener("click", () => setUserMode(button.dataset.userMode)));
+    let savedMode = "passenger";
+    try { savedMode = localStorage.getItem("smartride-dashboard-mode") || "passenger"; } catch (_) {}
+    setUserMode(savedMode);
+
+    const navigation = document.querySelector(".dashboard-navigation");
+    const content = document.getElementById("dashboard-tab-content");
+    if (!navigation || !content) return;
+    const buttons = Array.from(navigation.querySelectorAll("[data-dashboard-tab]"));
+    const heading = content.querySelector(":scope > .dashboard-heading");
+    const stats = content.querySelector(":scope > .dashboard-stats");
+    const sectionById = id => content.querySelector(`#${id}`);
+    const sectionByHeading = phrase => Array.from(content.querySelectorAll(":scope > section.dashboard-section"))
+        .find(section => (section.querySelector("h2")?.textContent || "").trim().toLowerCase().includes(phrase)) || null;
+    const groups = {
+        overview: [heading, stats, sectionById("driver-availability-panel"), sectionById("driver-mode-verification-panel")],
+        rides: [sectionByHeading("my ride requests"), sectionByHeading("my ride offers")],
+        vehicles: [sectionById("vehicle-management-panel")],
+        bookings: [sectionById("booking-management-section")],
+        trips: [sectionById("driver-active-trips-panel"), sectionById("passenger-live-trips-panel")],
+        payments: [
+            sectionById("passenger-payment-section"),
+            sectionById("driver-payment-section")
+        ],
+        reviews: [sectionById("reviews-panel")],
+        safety: [sectionById("dashboard-safety-panel")],
+        rewards: [sectionById("smartpoints-panel")],
+        updates: [sectionById("notifications-panel")]
+    };
+    const panelOwners = new Map();
+    Object.entries(groups).forEach(([tabName, panels]) => {
+        panels.filter(Boolean).forEach(panel => {
+            panelOwners.set(panel, tabName);
+            panel.classList.add("dashboard-tab-panel");
+            panel.setAttribute("role", "tabpanel");
+            panel.setAttribute("aria-labelledby", `tab-${tabName}`);
+        });
+    });
+    function activate(tabName, scroll = true) {
+        if (!groups[tabName]) tabName = "overview";
+        buttons.forEach(button => {
+            const active = button.dataset.dashboardTab === tabName;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-selected", String(active));
+            button.tabIndex = active ? 0 : -1;
+        });
+        panelOwners.forEach((owner, panel) => { panel.hidden = owner !== tabName; });
+        navigation.dataset.activeTab = tabName;
+        if (scroll) navigation.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    buttons.forEach(button => {
+        button.addEventListener("click", () => activate(button.dataset.dashboardTab));
+        button.addEventListener("keydown", event => {
+            if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const index = buttons.indexOf(button);
+            const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+                : event.key === "ArrowRight" ? (index + 1) % buttons.length
+                : (index - 1 + buttons.length) % buttons.length;
+            buttons[next].focus();
+            activate(buttons[next].dataset.dashboardTab, false);
+        });
+    });
+    content.addEventListener("click", event => {
+        const shortcut = event.target.closest("[data-open-dashboard-tab]");
+        if (shortcut) activate(shortcut.dataset.openDashboardTab);
+    });
+    activate("overview", false);
+})();
+</script>
+</body>
+</html>

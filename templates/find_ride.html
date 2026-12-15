@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -15,20 +14,17 @@
 
     <title>Find a Ride | SmartRide</title>
 
+    <script
+        defer
+        crossorigin="anonymous"
+        data-clerk-publishable-key="{{ clerk_publishable_key }}"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
+    </script>
 
-<script
-    defer
-    crossorigin="anonymous"
-    data-clerk-publishable-key="{{ clerk_publishable_key }}"
-    src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
-</script>
-
-<script
-    defer
-    src="{{ url_for('static', filename='js/journey-auth.js') }}">
-</script>
-
-
+    <script defer src="{{ url_for('static', filename='js/journey-auth.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/location-autocomplete.js') }}?v=20261205"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
 </head>
 
 <body class="journey-page">
@@ -42,9 +38,11 @@
             </a>
 
             <div class="nav-links">
-                <a href="/#features">Features</a>
-                <a href="/#how-it-works">How it works</a>
-            </div>
+    <a href="{{ url_for('find_ride') }}">Find a ride</a>
+    <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
+    <a href="{{ url_for('dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('discover.discover_home') }}">Discover</a>
+</div>
 
             <a class="nav-button journey-home-button" href="/">
                 Home <span aria-hidden="true">↗</span>
@@ -52,7 +50,6 @@
 
         </nav>
     </header>
-
 
     <main class="journey-main">
 
@@ -73,18 +70,23 @@
             </div>
         </section>
 
-
         <section class="journey-search-layout">
 
             <form class="journey-form-card"
                   action="{{ url_for('find_ride') }}"
                   method="POST">
+                {% if edit_mode %}
+                    <input type="hidden" name="edit_id" value="{{ edit_id }}">
+                    <div class="journey-prototype-note" role="status">
+                        You're editing an open listing. Changes are disabled once a booking is pending or confirmed.
+                    </div>
+                {% endif %}
 
                 <div class="journey-form-heading">
                     <div>
                         <span class="eyebrow">YOUR TRIP DETAILS</span>
-                        <h2>Your journey details</h2>
-                        <p>Enter your preferred travel details below.</p>
+                        <h2>{% if edit_mode %}Edit your journey{% else %}Your journey details{% endif %}</h2>
+                        <p>Post the journey you need. You can then choose a compatible driver offer and request a seat.</p>
                     </div>
 
                     <span class="journey-heading-icon" aria-hidden="true">
@@ -92,14 +94,12 @@
                     </span>
                 </div>
 
-
                 {% if error %}
                     <div class="journey-error" role="alert">
                         <span aria-hidden="true">!</span>
                         <p>{{ error }}</p>
                     </div>
                 {% endif %}
-
 
                 <div class="journey-fields">
 
@@ -113,13 +113,14 @@
                             type="text"
                             id="origin"
                             name="origin"
+                            class="location-autocomplete"
+                            data-current-location="true"
                             placeholder="e.g. Edinburgh Waverley"
-                            autocomplete="street-address"
+                            autocomplete="off"
                             required
                             maxlength="200"
                             value="{{ form_data.get('origin', '') if form_data else '' }}">
                     </div>
-
 
                     <div class="journey-field full-width">
                         <label for="destination">
@@ -131,12 +132,13 @@
                             type="text"
                             id="destination"
                             name="destination"
+                            class="location-autocomplete"
                             placeholder="e.g. Edinburgh Napier University"
+                            autocomplete="off"
                             required
                             maxlength="200"
                             value="{{ form_data.get('destination', '') if form_data else '' }}">
                     </div>
-
 
                     <div class="journey-field">
                         <label for="travel_date">
@@ -153,7 +155,6 @@
                             value="{{ form_data.get('travel_date', '') if form_data else '' }}">
                     </div>
 
-
                     <div class="journey-field">
                         <label for="departure_time">
                             <span class="field-icon" aria-hidden="true">◷</span>
@@ -167,7 +168,6 @@
                             required
                             value="{{ form_data.get('departure_time', '') if form_data else '' }}">
                     </div>
-
 
                     <div class="journey-field">
                         <label for="max_detour">
@@ -190,7 +190,6 @@
                         </span>
                     </div>
 
-
                     <div class="journey-field">
                         <label for="passengers">
                             <span class="field-icon" aria-hidden="true">♧</span>
@@ -208,8 +207,40 @@
                         </select>
                     </div>
 
-                </div>
+                    <div class="journey-field full-width preference-fields">
+                        <label class="preference-option">
+                            <input type="checkbox" name="women_only" value="1"
+                                {% if form_data and form_data.get('women_only') %}checked{% endif %}>
+                            <span>
+                                <strong>Women-only ride preference</strong>
+                                <small>Only match with offers that select the same option. This is self-declared and is not identity-verified.</small>
+                            </span>
+                        </label>
+                    </div>
 
+                    {% set selected_accessibility_needs = [] %}
+                    {% if form_data %}
+                        {% if form_data.getlist is defined %}
+                            {% set selected_accessibility_needs = form_data.getlist('accessibility_needs') %}
+                        {% else %}
+                            {% set selected_accessibility_needs = form_data.get('accessibility_needs', []) %}
+                        {% endif %}
+                    {% endif %}
+                    <fieldset class="journey-field full-width accessibility-choice-group">
+                        <legend>Accessibility and journey support needed</legend>
+                        <p class="journey-field-hint">Select only the practical support you need. SmartRide matches every selected requirement against the driver's declared vehicle and journey capabilities. You do not need to disclose a diagnosis.</p>
+                        <div class="accessibility-choice-grid">
+                            {% for option_key, option_label in accessibility_options.items() %}
+                                <label class="preference-option accessibility-choice">
+                                    <input type="checkbox" name="accessibility_needs" value="{{ option_key }}"
+                                        {% if option_key in selected_accessibility_needs %}checked{% endif %}>
+                                    <span><strong>{{ option_label }}</strong></span>
+                                </label>
+                            {% endfor %}
+                        </div>
+                    </fieldset>
+
+                </div>
 
                 <div class="journey-prototype-note">
                     <span aria-hidden="true">ⓘ</span>
@@ -219,14 +250,12 @@
                     </p>
                 </div>
 
-
                 <button class="journey-submit-button" type="submit">
-                    Find compatible journeys
+                    {% if edit_mode %}Save journey changes{% else %}Find compatible journeys{% endif %}
                     <span aria-hidden="true">↗</span>
                 </button>
 
             </form>
-
 
             <aside class="journey-side-card">
 
@@ -239,10 +268,9 @@
 
                 <p class="journey-side-description">
                     SmartRide is designed to help students explore shared
-                    journeys with practical pickup plans and transparent
-                    estimated costs.
+                    journeys with practical pickup plans and an indicative
+                    per-seat cost before you request a booking.
                 </p>
-
 
                 <div class="journey-benefit">
                     <span class="benefit-check">✓</span>
@@ -264,10 +292,9 @@
                     <span class="benefit-check">✓</span>
                     <div>
                         <strong>Cost transparency</strong>
-                        <p>Explore estimated shared travel costs as the platform develops.</p>
+                        <p>Review the driver's estimated trip cost and an illustrative share for your group before requesting a seat.</p>
                     </div>
                 </div>
-
 
                 <div class="journey-side-footer">
                     <span class="side-footer-dot"></span>
@@ -279,7 +306,6 @@
         </section>
 
     </main>
-
 
     <footer class="journey-footer">
 

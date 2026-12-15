@@ -1,5 +1,5 @@
-
 import os
+import logging
 
 from clerk_backend_api import Clerk
 from clerk_backend_api.security.types import AuthenticateRequestOptions
@@ -9,17 +9,41 @@ load_dotenv()
 
 
 def _get_allowed_origins():
-    """Return the explicitly allowed frontend origins."""
+    """Build trusted Clerk authorized parties from configuration and Vercel."""
     configured = os.getenv(
         "CLERK_AUTHORIZED_PARTIES",
         "http://127.0.0.1:5000,http://localhost:5000",
     )
 
-    return [
+    origins = {
         origin.strip().rstrip("/")
         for origin in configured.split(",")
         if origin.strip()
-    ]
+    }
+
+    # Vercel supplies these trusted deployment hostnames at runtime.
+    vercel_variables = (
+        "VERCEL_URL",
+        "VERCEL_BRANCH_URL",
+        "VERCEL_PROJECT_PRODUCTION_URL",
+    )
+
+    for variable in vercel_variables:
+        hostname = os.getenv(variable, "").strip()
+
+        if not hostname:
+            continue
+
+        if hostname.startswith("https://"):
+            origin = hostname.rstrip("/")
+        elif hostname.startswith("http://"):
+            origin = hostname.rstrip("/")
+        else:
+            origin = f"https://{hostname.rstrip('/')}"
+
+        origins.add(origin)
+
+    return sorted(origins)
 
 
 def authenticate_clerk_request(flask_request):
@@ -40,19 +64,40 @@ def authenticate_clerk_request(flask_request):
 
 def get_authenticated_clerk_user_id(flask_request):
     """Return the verified Clerk user ID, or None if not signed in."""
+
+    logger = logging.getLogger(__name__)
+
     state = authenticate_clerk_request(flask_request)
 
     if not state.is_authenticated:
+        session_cookie_present = any(
+            name.startswith("__session")
+            for name in flask_request.cookies.keys()
+        )
+
+        logger.warning(
+            "Clerk authentication rejected: reason=%s, host=%s, "
+            "origin=%s, authorization_header_present=%s, "
+            "session_cookie_present=%s",
+            getattr(state.reason, "name", "unknown"),
+            flask_request.host,
+            flask_request.headers.get("Origin"),
+            bool(flask_request.headers.get("Authorization")),
+            session_cookie_present,
+        )
+
         return None
 
     payload = state.payload
 
     if not isinstance(payload, dict):
+        logger.warning("Clerk authentication returned an invalid payload.")
         return None
 
     user_id = payload.get("sub")
 
     if not isinstance(user_id, str) or not user_id.startswith("user_"):
+        logger.warning("Clerk authentication returned an invalid user ID.")
         return None
 
     return user_id

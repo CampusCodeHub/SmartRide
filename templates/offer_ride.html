@@ -1,7 +1,6 @@
 
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,13 +11,44 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=20261205">
 
     <title>Offer a Ride | SmartRide</title>
+
+    <!-- Clerk UI -->
+    <script
+        defer
+        crossorigin="anonymous"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/ui@1/dist/ui.browser.js">
+    </script>
+
+    <!-- Clerk authentication -->
+    <script
+        defer
+        crossorigin="anonymous"
+        data-clerk-publishable-key="{{ clerk_publishable_key }}"
+        src="https://joint-monarch-1365.clerk.accounts.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js">
+    </script>
+
+    <!-- Location autocomplete -->
+    <script
+        defer
+        src="{{ url_for('static', filename='js/location-autocomplete.js') }}?v=20261205">
+    </script>
+
+    <!-- Authenticated ride offer submission -->
+    <script
+        defer
+        src="{{ url_for('static', filename='js/offer-ride.js') }}?v=20261205">
+    </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinements.css') }}">
+    <script defer src="{{ url_for('static', filename='js/refinements.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/offer-cost-estimator.js') }}"></script>
 </head>
 
 <body class="journey-page">
 
+    <!-- HEADER -->
     <header class="site-header journey-header">
         <nav class="navbar" aria-label="Main navigation">
 
@@ -28,9 +58,10 @@
             </a>
 
             <div class="nav-links">
-                <a href="/#features">Features</a>
-                <a href="/#how-it-works">How it works</a>
                 <a href="{{ url_for('find_ride') }}">Find a ride</a>
+                <a href="{{ url_for('offer_ride') }}">Offer a ride</a>
+                <a href="{{ url_for('dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('discover.discover_home') }}">Discover</a>
             </div>
 
             <a class="nav-button journey-home-button" href="/">
@@ -41,8 +72,10 @@
     </header>
 
 
+    <!-- MAIN CONTENT -->
     <main class="journey-main">
 
+        <!-- INTRODUCTION -->
         <section class="journey-intro">
 
             <span class="eyebrow">DRIVER ZONE</span>
@@ -63,6 +96,7 @@
         </section>
 
 
+        <!-- RIDE OFFER FORM AND INFORMATION -->
         <section class="journey-search-layout">
 
             <form
@@ -70,13 +104,20 @@
                 action="{{ url_for('offer_ride') }}"
                 method="POST"
             >
+                {% if edit_mode %}
+                    <input type="hidden" name="edit_id" value="{{ edit_id }}">
+                    <div class="journey-prototype-note" role="status">
+                        You're editing an open ride offer. Once a booking request is pending or accepted, the journey details are locked to protect passengers.
+                    </div>
+                {% endif %}
 
+                <!-- FORM HEADING -->
                 <div class="journey-form-heading">
 
                     <div>
                         <span class="eyebrow">YOUR DRIVE DETAILS</span>
-                        <h2>Create a ride offer</h2>
-                        <p>Tell students about your planned journey.</p>
+                        <h2>{% if edit_mode %}Edit your ride offer{% else %}Create a ride offer{% endif %}</h2>
+                        <p>Share a route you already plan to drive and the spare seats in your car. Students can request to join, and you decide whether to accept.</p>
                     </div>
 
                     <span class="journey-heading-icon" aria-hidden="true">
@@ -86,6 +127,7 @@
                 </div>
 
 
+                <!-- SERVER-SIDE ERROR -->
                 {% if error %}
                     <div class="journey-error" role="alert">
                         <span aria-hidden="true">!</span>
@@ -94,8 +136,10 @@
                 {% endif %}
 
 
+                <!-- FORM FIELDS -->
                 <div class="journey-fields">
 
+                    <!-- STARTING LOCATION -->
                     <div class="journey-field full-width">
 
                         <label for="origin">
@@ -107,8 +151,10 @@
                             type="text"
                             id="origin"
                             name="origin"
+                            class="location-autocomplete"
+                            data-current-location="true"
                             placeholder="e.g. Edinburgh Waverley"
-                            autocomplete="street-address"
+                            autocomplete="off"
                             maxlength="200"
                             required
                             value="{{ form_data.get('origin', '') if form_data else '' }}"
@@ -117,6 +163,7 @@
                     </div>
 
 
+                    <!-- DESTINATION -->
                     <div class="journey-field full-width">
 
                         <label for="destination">
@@ -128,7 +175,9 @@
                             type="text"
                             id="destination"
                             name="destination"
+                            class="location-autocomplete"
                             placeholder="e.g. Edinburgh Napier University"
+                            autocomplete="off"
                             maxlength="200"
                             required
                             value="{{ form_data.get('destination', '') if form_data else '' }}"
@@ -137,6 +186,7 @@
                     </div>
 
 
+                    <!-- TRAVEL DATE -->
                     <div class="journey-field">
 
                         <label for="travel_date">
@@ -156,6 +206,7 @@
                     </div>
 
 
+                    <!-- DEPARTURE TIME -->
                     <div class="journey-field">
 
                         <label for="departure_time">
@@ -174,6 +225,31 @@
                     </div>
 
 
+                    <!-- REGISTERED VEHICLE -->
+                    <div class="journey-field full-width">
+                        <label for="vehicle_id">
+                            <span class="field-icon" aria-hidden="true">🚗</span>
+                            Vehicle for this journey
+                        </label>
+                        <select id="vehicle_id" name="vehicle_id">
+                            <option value="">No vehicle selected</option>
+                            {% for vehicle in vehicles or [] %}
+                                <option value="{{ vehicle.id }}" data-capacity="{{ vehicle.passenger_capacity }}"
+                                    {% if form_data and form_data.get('vehicle_id', '')|string == vehicle.id|string %}selected{% endif %}>
+                                    {{ vehicle.make }} {{ vehicle.model }} · {{ vehicle.registration_number }} · {{ vehicle.passenger_capacity }} passenger seats
+                                </option>
+                            {% endfor %}
+                        </select>
+                        <span class="journey-field-hint">
+                            Choose one of your registered active vehicles. The available seats cannot exceed its passenger capacity.
+                            {% if not vehicles %}
+                                <a href="{{ url_for('dashboard') }}">Register a vehicle from your dashboard</a> first, or continue without linking one.
+                            {% endif %}
+                        </span>
+                        <p id="vehicle-seat-limit" class="vehicle-seat-limit" role="status" aria-live="polite" hidden></p>
+                    </div>
+
+                    <!-- AVAILABLE SEATS -->
                     <div class="journey-field">
 
                         <label for="available_seats">
@@ -214,6 +290,7 @@
                     </div>
 
 
+                    <!-- MAXIMUM DETOUR -->
                     <div class="journey-field">
 
                         <label for="max_detour">
@@ -253,80 +330,194 @@
 
                     </div>
 
+
+                    <!-- ESTIMATED JOURNEY COST -->
+                    <div class="journey-field full-width">
+
+                        <label for="estimated_total_cost">
+                            <span class="field-icon" aria-hidden="true">£</span>
+                            Estimated total journey cost
+                        </label>
+
+                        <input
+                            type="number"
+                            id="estimated_total_cost"
+                            name="estimated_total_cost"
+                            min="0.01"
+                            max="99999999.99"
+                            step="0.01"
+                            inputmode="decimal"
+                            placeholder="e.g. 60.00"
+                            required
+                            value="{{ form_data.get('estimated_total_cost', '') if form_data else '' }}"
+                            aria-describedby="estimated-cost-hint"
+                        >
+
+                        <span
+                            class="journey-field-hint"
+                            id="estimated-cost-hint"
+                        >
+                            Enter the estimated total cost of your entire journey in GBP (£), not the amount per passenger.
+                        </span>
+
+                    </div>
+
+                    <section class="sr-cost-estimator full-width" data-cost-estimator aria-labelledby="sr-cost-estimator-title">
+                        <div class="sr-cost-estimator-heading">
+                            <span class="sr-cost-icon" aria-hidden="true">£</span>
+                            <div>
+                                <span class="eyebrow">LIVE COST PREVIEW</span>
+                                <h3 id="sr-cost-estimator-title">See how sharing could offset your trip</h3>
+                            </div>
+                        </div>
+                        <p class="sr-cost-intro">An illustration using your estimated total cost and the passenger seats you make available.</p>
+                        <div class="sr-cost-grid" aria-live="polite" aria-atomic="true">
+                            <div><span>Estimated share per person</span><strong data-cost-per-seat>—</strong></div>
+                            <div><span>5% fee withheld per passenger</span><strong data-cost-fee>—</strong></div>
+                            <div><span>Net recovery per filled seat</span><strong data-cost-net-seat>—</strong></div>
+                            <div class="sr-cost-highlight"><span>Potential total net recovery</span><strong data-cost-net-total>—</strong></div>
+                            <div><span>Estimated cost left for you</span><strong data-cost-remaining>—</strong></div>
+                        </div>
+                        <p class="sr-cost-driver-note" data-cost-driver-note>Enter a trip estimate to see an example. Your own seat is included in the equal split.</p>
+                        <p class="sr-cost-disclaimer">Illustrative only: this assumes every advertised passenger seat is filled. The final group share is recalculated from the passengers actually selected. The 5% fee is deducted from passenger contributions when calculating your net amount; it is not added on top of their displayed share. No real payments are processed in this prototype.</p>
+                    </section>
+
+                    <div class="journey-field full-width preference-fields">
+                        <label class="preference-option">
+                            <input type="checkbox" name="women_only" value="1"
+                                {% if form_data and form_data.get('women_only') %}checked{% endif %}>
+                            <span>
+                                <strong>Offer a women-only journey</strong>
+                                <small>Only match requests that select the same option. This is self-declared and is not identity-verified.</small>
+                            </span>
+                        </label>
+                    </div>
+
+                    {% set selected_accessibility_capabilities = [] %}
+                    {% if form_data %}
+                        {% if form_data.getlist is defined %}
+                            {% set selected_accessibility_capabilities = form_data.getlist('accessibility_capabilities') %}
+                        {% else %}
+                            {% set selected_accessibility_capabilities = form_data.get('accessibility_capabilities', []) %}
+                        {% endif %}
+                    {% endif %}
+                    <fieldset class="journey-field full-width accessibility-choice-group">
+                        <legend>Vehicle and journey accessibility capabilities</legend>
+                        <p class="journey-field-hint">Declare only what your actual vehicle and journey can support. This information is self-declared and is not independently inspected or certified. Contact passengers to confirm arrangements before accepting a booking.</p>
+                        <div class="accessibility-choice-grid">
+                            {% for option_key, option_label in accessibility_options.items() %}
+                                <label class="preference-option accessibility-choice">
+                                    <input type="checkbox" name="accessibility_capabilities" value="{{ option_key }}"
+                                        {% if option_key in selected_accessibility_capabilities %}checked{% endif %}>
+                                    <span><strong>{{ option_label }}</strong></span>
+                                </label>
+                            {% endfor %}
+                        </div>
+                    </fieldset>
+
                 </div>
 
 
+                <!-- PROTOTYPE INFORMATION -->
                 <div class="journey-prototype-note">
+
                     <span aria-hidden="true">ⓘ</span>
+
                     <p>
                         Your ride offer will be saved to SmartRide.
-                        Make sure your journey details and available seats are accurate.
+                        The estimated journey cost is split across the driver and selected
+                        passenger seats. You can preview the calculation above;
+                        the final share is recalculated for the confirmed group.
+                        Payment statuses are simulated and no real money is collected.
                     </p>
+
                 </div>
 
 
+                <!-- SUBMIT BUTTON -->
                 <button class="journey-submit-button" type="submit">
-                    Publish ride offer
+                    {% if edit_mode %}Save offer changes{% else %}Publish ride offer{% endif %}
                     <span aria-hidden="true">↗</span>
                 </button>
 
             </form>
 
 
+            <!-- SIDE INFORMATION CARD -->
             <aside class="journey-side-card">
 
                 <div class="journey-side-top">
-                    <span class="journey-side-icon" aria-hidden="true">✳</span>
+
+                    <span class="journey-side-icon" aria-hidden="true">
+                        ✳
+                    </span>
+
                     <span class="eyebrow">DRIVE SMARTER TOGETHER</span>
+
                 </div>
+
 
                 <h2>You're driving. Make the journey count.</h2>
 
                 <p class="journey-side-description">
-                    Share your planned route with fellow students
-                    travelling in the same direction.
+                    Share a journey you already plan to make. Fellow students can join suitable spare seats, helping offset some of your trip cost.
                 </p>
 
 
+                <!-- BENEFIT 1 -->
                 <div class="journey-benefit">
 
                     <span class="benefit-check">✓</span>
 
                     <div>
                         <strong>Share available seats</strong>
-                        <p>Tell students how many passengers you can accommodate.</p>
+
+                        <p>
+                            Offer only the spare seats you are comfortable sharing; the selected vehicle's capacity is enforced.
+                        </p>
                     </div>
 
                 </div>
 
 
+                <!-- BENEFIT 2 -->
                 <div class="journey-benefit">
 
                     <span class="benefit-check">✓</span>
 
                     <div>
                         <strong>Stay in control</strong>
-                        <p>Set the additional travel time you are comfortable with.</p>
+
+                        <p>
+                            Keep control of your route, departure time and acceptable pickup detour.
+                        </p>
                     </div>
 
                 </div>
 
 
+                <!-- BENEFIT 3 -->
                 <div class="journey-benefit">
 
                     <span class="benefit-check">✓</span>
 
                     <div>
-                        <strong>Reach fellow students</strong>
-                        <p>Make your planned journey discoverable to potential passengers.</p>
+                        <strong>Transparent cost sharing</strong>
+
+                        <p>
+                            Passengers see an indicative contribution. Your net amount is shown after the prototype's 5% fee deduction.
+                        </p>
                     </div>
 
                 </div>
 
 
                 <div class="journey-side-footer">
+
                     <span class="side-footer-dot"></span>
+
                     BUILT AROUND STUDENT DRIVERS
+
                 </div>
 
             </aside>
@@ -336,6 +527,7 @@
     </main>
 
 
+    <!-- FOOTER -->
     <footer class="journey-footer">
 
         <a class="brand journey-brand" href="/">

@@ -1,0 +1,210 @@
+/* SmartRide UI refinement layer — progressive enhancement, no framework dependency. */
+:root {
+    --sr-refine-ink: #17251c;
+    --sr-refine-muted: #718078;
+    --sr-refine-line: #e3e9df;
+    --sr-refine-lime: #b8f36b;
+    --sr-refine-green: #527d3d;
+    --sr-refine-shadow: 0 18px 50px rgba(27, 49, 35, .075);
+}
+
+/* Honour the HTML hidden attribute even when component CSS sets display:flex/grid. */
+[hidden] { display: none !important; }
+
+html { scroll-padding-top: 100px; }
+body { text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+
+.site-header {
+    background: rgba(250, 251, 246, .88);
+    border-bottom-color: rgba(210, 221, 204, .78);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    backdrop-filter: blur(18px) saturate(145%);
+}
+
+.nav-links a {
+    position: relative;
+    transition: color .18s ease, opacity .18s ease;
+}
+.nav-links a::after {
+    position: absolute;
+    content: "";
+    left: 0;
+    right: 0;
+    bottom: -8px;
+    height: 2px;
+    border-radius: 99px;
+    background: currentColor;
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform .2s ease;
+}
+.nav-links a:hover::after,
+.nav-links a:focus-visible::after { transform: scaleX(1); }
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+    outline: 3px solid rgba(112, 164, 75, .45);
+    outline-offset: 3px;
+}
+
+:where(button, .button, .nav-button, .journey-submit-button, .discover-action, .request-book-button) {
+    -webkit-tap-highlight-color: transparent;
+    transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease, border-color .18s ease;
+}
+:where(button, .button, .nav-button, .journey-submit-button, .discover-action, .request-book-button):active:not(:disabled) {
+    transform: translateY(1px) scale(.985);
+}
+:where(button, .button, .nav-button, .journey-submit-button, .discover-action, .request-book-button):disabled {
+    cursor: not-allowed;
+    opacity: .62;
+}
+
+:where(.modern-feature-card, .journey-form-card, .journey-side-card, .discover-panel,
+       .discover-knowledge-card, .discover-place-card, .discover-fact-card,
+       .request-match-card, .dashboard-card, .dashboard-stat, .cost-sharing-panel,
+       .cost-adjustment-panel, .sr-student-value-card, .sr-cost-example) {
+    transition: box-shadow .22s ease, border-color .22s ease, background-color .22s ease, transform .22s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    :where(.modern-feature-card, .discover-knowledge-card, .discover-place-card,
+           .request-match-card, .dashboard-card, .dashboard-stat):hover {
+        transform: translateY(-3px);
+        box-shadow: var(--sr-refine-shadow);
+        border-color: #cfddc6;
+    }
+    :where(.journey-form-card, .journey-side-card, .discover-panel, .cost-sharing-panel):hover {
+        box-shadow: 0 18px 46px rgba(27, 49, 35, .065);
+    }
+}
+
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+    border-color: #8bb66d;
+    box-shadow: 0 0 0 4px rgba(168, 214, 126, .2);
+}
+
+/* A soft native transition between same-origin Flask pages where supported. */
+@media (prefers-reduced-motion: no-preference) {
+    html { scroll-behavior: smooth; }
+    @view-transition { navigation: auto; }
+    ::view-transition-old(root) { animation: sr-page-out .16s ease both; }
+    ::view-transition-new(root) { animation: sr-page-in .24s cubic-bezier(.2, .7, .2, 1) both; }
+
+    @keyframes sr-page-out {
+        to { opacity: 0; transform: translateY(-5px); }
+    }
+    @keyframes sr-page-in {
+        from { opacity: 0; transform: translateY(8px); }
+    }
+}
+
+/* Scroll reveals are only activated by the optional script when motion is allowed. */
+.sr-reveal-pending { opacity: 0; transform: translateY(12px); }
+.sr-reveal-visible { opacity: 1; transform: none; }
+.sr-reveal-pending:focus-within { opacity: 1; transform: none; }
+
+.sr-student-value-section {
+    width: min(1160px, calc(100% - 44px));
+    margin: 0 auto;
+    padding: clamp(58px, 8vw, 100px) 0;
+}
+.sr-student-value-heading { max-width: 760px; margin: 0 0 28px; }
+.sr-student-value-heading h2 {
+    margin: 12px 0;
+    color: var(--sr-refine-ink);
+    font: 700 clamp(2rem, 4vw, 3.2rem)/1.05 "Space Grotesk", Inter, sans-serif;
+    letter-spacing: -.055em;
+}
+.sr-student-value-heading p { max-width: 650px; color: var(--sr-refine-muted); line-height: 1.75; }
+.sr-student-value-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.sr-student-value-card {
+    padding: clamp(22px, 3vw, 32px);
+    border: 1px solid var(--sr-refine-line);
+    border-radius: 22px;
+    background: rgba(255,255,255,.88);
+    box-shadow: 0 12px 34px rgba(25, 48, 33, .045);
+}
+.sr-value-index { color: #73974f; font-size: .68rem; font-weight: 850; letter-spacing: .13em; }
+.sr-student-value-card h3 { margin: 16px 0 12px; color: var(--sr-refine-ink); font: 700 1.45rem/1.2 "Space Grotesk", Inter, sans-serif; letter-spacing: -.035em; }
+.sr-student-value-card ul { display: grid; gap: 10px; margin: 0; padding-left: 20px; color: #5f7065; line-height: 1.65; }
+.sr-student-value-card li::marker { color: #83ad5c; }
+.sr-value-footnote { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid #edf1e9; color: #849087; font-size: .78rem; line-height: 1.65; }
+.sr-cost-example {
+    margin-top: 18px;
+    padding: clamp(22px, 3vw, 34px);
+    border: 1px solid #dce8d3;
+    border-radius: 24px;
+    background: linear-gradient(125deg, #f0f8e8 0%, #fbfcf7 58%, #fff 100%);
+}
+.sr-cost-example-copy { max-width: 720px; }
+.sr-cost-example h3 { margin: 10px 0; color: var(--sr-refine-ink); font: 700 clamp(1.5rem, 3vw, 2.1rem)/1.12 "Space Grotesk", Inter, sans-serif; letter-spacing: -.04em; }
+.sr-cost-example-copy p { margin: 0; color: #6c7b70; line-height: 1.7; }
+.sr-cost-example-metrics { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; margin-top: 22px; }
+.sr-cost-example-metrics > div { padding: 16px; border: 1px solid rgba(219,230,210,.95); border-radius: 15px; background: rgba(255,255,255,.82); }
+.sr-cost-example-metrics span { display: block; min-height: 35px; color: #7d897f; font-size: .7rem; font-weight: 750; line-height: 1.45; }
+.sr-cost-example-metrics strong { display: block; margin-top: 8px; color: #23352a; font: 700 1.3rem "Space Grotesk", Inter, sans-serif; }
+.sr-cost-example-metrics .sr-cost-example-total { background: #e3f4d2; border-color: #c8e3b2; }
+.sr-cost-example-note { margin: 16px 0 0; color: #78877d; font-size: .76rem; line-height: 1.65; }
+
+.sr-cost-estimator {
+    margin-top: 3px;
+    padding: 20px;
+    border: 1px solid #dce8d3;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #f4f9ed, #fff 78%);
+}
+.sr-cost-estimator-heading { display:flex; align-items:center; gap:12px; }
+.sr-cost-icon { display:grid; place-items:center; flex:0 0 40px; width:40px; height:40px; border-radius:13px; background:#e4f3d6; color:#527d3d; font-weight:850; font-size:1.1rem; }
+.sr-cost-estimator h3 { margin:3px 0 0; color:var(--sr-refine-ink); font:700 1.12rem "Space Grotesk", Inter, sans-serif; }
+.sr-cost-intro { margin:12px 0; color:#758177; font-size:.82rem; line-height:1.6; }
+.sr-cost-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+.sr-cost-grid > div { padding:13px; border:1px solid #e6ede0; border-radius:12px; background:#fff; }
+.sr-cost-grid span { display:block; margin-bottom:5px; color:#879188; font-size:.67rem; font-weight:800; letter-spacing:.04em; text-transform:uppercase; }
+.sr-cost-grid strong { color:#26372a; font:700 1.15rem "Space Grotesk", Inter, sans-serif; }
+.sr-cost-grid .sr-cost-highlight { background:#eaf6df; border-color:#d2e8c0; }
+.sr-cost-driver-note { margin:12px 0 0; color:#4d6f40; font-size:.79rem; font-weight:650; line-height:1.55; }
+.sr-cost-disclaimer { margin:9px 0 0; color:#879187; font-size:.7rem; line-height:1.6; }
+
+@media (max-width: 760px) {
+    .sr-student-value-section { width: min(100% - 30px, 1160px); padding:54px 0; }
+    .sr-student-value-grid { grid-template-columns:1fr; }
+    .sr-cost-example-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 480px) {
+    .sr-student-value-section { width: calc(100% - 24px); }
+    .sr-cost-grid { grid-template-columns:1fr; }
+    .sr-cost-example-metrics { grid-template-columns:1fr 1fr; }
+    .sr-cost-example-metrics > div { padding:12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto !important; }
+    *, *::before, *::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+    .sr-reveal-pending { opacity:1 !important; transform:none !important; }
+}
+
+.request-match-cost-estimate {
+    margin: 14px 0;
+    padding: 15px 16px;
+    border: 1px solid #d9e8ce;
+    border-radius: 15px;
+    background: linear-gradient(120deg, #f1f8e9, #fff 82%);
+}
+.request-match-cost-label { display:block; color:#658d49; font-size:.68rem; font-weight:850; letter-spacing:.1em; text-transform:uppercase; }
+.request-match-cost-amounts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:9px; }
+.request-match-cost-amounts > div { display:grid; gap:3px; }
+.request-match-cost-amounts span { color:#829084; font-size:.7rem; }
+.request-match-cost-amounts strong { color:#23362a; font:700 1.2rem "Space Grotesk",Inter,sans-serif; }
+.request-match-cost-estimate p { margin:10px 0 0; color:#7b897d; font-size:.7rem; line-height:1.6; }
+@media (max-width:480px) { .request-match-cost-amounts { grid-template-columns:1fr; } }
+
+@media (prefers-reduced-motion: no-preference) {
+    .sr-reveal-pending, .sr-reveal-visible {
+        transition: opacity .34s ease, transform .34s cubic-bezier(.2, .7, .2, 1);
+    }
+}
+.nav-links a[aria-current="page"] { color: var(--sr-refine-green); }
+.nav-links a[aria-current="page"]::after { transform: scaleX(1); }
