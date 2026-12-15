@@ -3050,6 +3050,9 @@ def create_ride_booking(ride_request_id, ride_offer_id, passenger_id):
 
                 JOIN users d
                     ON d.id = o.driver_id
+                LEFT JOIN vehicles v
+                    ON v.id = o.vehicle_id
+                    AND v.driver_id = o.driver_id
 
                 WHERE o.id = %s
                 LIMIT 1
