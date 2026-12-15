@@ -372,7 +372,24 @@
             return;
         }
 
-        const comment = window.prompt("Add a short comment (optional):") || "";
+        // Keep the comment step explicit. Cancelling it must cancel the
+        // whole review, rather than silently saving a rating with no comment.
+        const rawComment = window.prompt(
+            "Add a short comment (optional). Press OK to submit, or Cancel to cancel the review:",
+            ""
+        );
+
+        if (rawComment === null) {
+            window.alert("Review cancelled. Nothing was submitted.");
+            return;
+        }
+
+        const comment = rawComment.trim();
+
+        if (comment.length > 1000) {
+            window.alert("Your comment must be 1,000 characters or fewer.");
+            return;
+        }
 
         try {
             const result = await api(`/api/bookings/${bookingId}/reviews`, "POST", {
@@ -381,7 +398,7 @@
             });
 
             window.alert(result.message || "Thanks for your feedback.");
-            loadReceivedReviews();
+            await loadReceivedReviews();
         } catch (error) {
             window.alert(error.message);
         }
@@ -462,8 +479,7 @@
             window.alert("Your device could not open the share menu. Please try copying the journey details manually.");
         }
     }
-
-    const CAMPUS_QUIZ_BANK = [
+        const CAMPUS_QUIZ_BANK = [
         {
             question: "What does CPU stand for?",
             options: ["Central Processing Unit", "Computer Power Utility", "Core Program Upload", "Central Performance User"],
@@ -780,9 +796,7 @@
     }
 
     function createPassengerTripCard(booking) {
-        const card = node("article", "feature-trip-card");
-
-        card.append(
+                card.append(
             node(
                 "h3",
                 "",
